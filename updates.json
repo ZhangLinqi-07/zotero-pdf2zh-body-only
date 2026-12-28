@@ -3,9 +3,9 @@
     "pdf2zh@guaguastandup.com": {
       "updates": [
         {
-          "version": "4.1.7.18",
-          "update_link": "https://github.com/ZhangLinqi-07/zotero-pdf2zh-body-only/releases/download/v0.4.6/zotero-pdf2zh-body-only-v0.4.6.xpi",
-          "update_hash": "sha256:7e85041096353df9ffc6710392fbc37b2dc7ee9783522be3a7fac7ce47527b08",
+          "version": "4.1.7.19",
+          "update_link": "https://github.com/ZhangLinqi-07/zotero-pdf2zh-body-only/releases/download/v0.4.7/zotero-pdf2zh-body-only-v0.4.7.xpi",
+          "update_hash": "sha256:7dab9089ffc2e1240e2f3652bfeb10808ebdade96cab06739e2a70e1605fa2ee",
           "applications": {
             "zotero": {
               "strict_min_version": "6.999",
