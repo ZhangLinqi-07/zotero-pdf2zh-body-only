@@ -3,21 +3,38 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
+const { createHash } = require('node:crypto');
 
-function fixture({ remote = false, cancel = false, windows = false, saved = false, delayed = false, pauseOnly = false } = {}) {
+function fixture({ remote = false, cancel = false, windows = false, saved = false, delayed = false, pauseOnly = false,
+                   modified = false, wrongInterpreter = false, network = false } = {}) {
   const files = new Map(), prefs = {}, launches = [], alerts = [], timers = new Map(), opened = [], calls = [];
   let online = false, promptCount = 0, serial = 0, resume;
-  const root = '/existing folder/app/server', python = '/existing folder/app/.server-venv/bin/python';
+  const paths = windows && saved ? path.win32 : path.posix;
+  const home = windows && saved ? (network ? '\\\\remote\\share' : 'D:\\existing folder\\app') : '/existing folder/app';
+  const root = paths.join(home, 'server'), python = paths.join(home,'.server-venv', ...(windows ? ['Scripts','python.exe'] : ['bin','python']));
   for (const name of ['server.py', 'run_body_only.py', '.body-only-installed.json']) files.set(root + '/' + name, '{}');
   files.set(root + '/.body-only-launch.json', JSON.stringify({ server_python: '/base/python' })); files.set(python, 'binary');
+  if (windows && saved) {
+    const records = [];
+    for (const [name,source] of Object.entries({'server.py':'# 测试\r\n', 'run_body_only.py':'# test',
+      '.body-only-launch.json':JSON.stringify({server_python:wrongInterpreter?'D:\\unmanaged\\python.exe':python})})) {
+      records.push({path:name,after_sha256:createHash('sha256').update(source.replace(/\r\n/g,'\n')).digest('hex')});
+      files.set(paths.join(root,name),source);
+    }
+    files.set(paths.join(root,'.body-only-installed.json'),JSON.stringify({files:records}));
+    files.set(python.replace('python.exe','pythonw.exe'),'binary');
+    if (modified) files.set(paths.join(root,'server.py'),'changed');
+  }
   if (saved) prefs['extensions.zotero.pdf2zh.bodyOnlyBackendDir_8892'] = root;
   function file(value) {
-    return { path: value, get parent() { return file(path.posix.dirname(this.path)); },
-      append(part) { this.path = path.posix.join(this.path, part); }, exists() { return files.has(this.path); },
+    return { path: value, get parent() { return file(paths.dirname(this.path)); },
+      append(part) { this.path = paths.join(this.path, part); }, exists() { return files.has(this.path); },
       isFile() { return files.has(this.path); }, createUnique() { this.path += ++serial; files.set(this.path, ''); },
       remove() { files.delete(this.path); } };
   }
-  const win = { alert: text => alerts.push(text), setTimeout(fn) {
+  const win = { TextEncoder, crypto:{subtle:{digest(algorithm, data) {
+    assert.equal(algorithm, 'SHA-256'); return createHash('sha256').update(data).digest();
+  }}}, alert: text => alerts.push(text), setTimeout(fn) {
     const id = ++serial; timers.set(id, fn);
     if (!delayed && !pauseOnly) queueMicrotask(() => { if (timers.delete(id)) fn(); });
     return id;
@@ -77,6 +94,19 @@ const flush = () => new Promise(resolve => setImmediate(resolve));
   const windows = fixture({ windows: true }); await flush();
   assert.equal(windows.launches[0].executable, '/system/schtasks.exe');
   assert.deepEqual(windows.launches[0].args, ['/Run', '/TN', 'Kinbo Backend (8892)']); windows.connection.stop();
+
+  const linked = fixture({windows:true,saved:true}); await flush();
+  assert.equal(linked.launches.length, 1);
+  assert.equal(linked.launches[0].executable,linked.python.replace('python.exe','pythonw.exe'));
+  assert.deepEqual(linked.launches[0].args,['-I',path.win32.join(linked.root,'run_body_only.py'),
+    '--server-dir',linked.root,'--port','8892','--python',linked.python,'--zotero-start']);
+  assert.equal(await linked.connection.ensure(linked.win), true);
+  assert.equal(linked.launches.length,1); linked.connection.stop();
+  for (const problem of [{modified:true},{wrongInterpreter:true},{network:true},{remote:true}]) {
+    const rejected = fixture({windows:true,saved:true,...problem}); await flush();
+    assert.equal(rejected.launches.length,0,'Do not start a modified, external or remote linked backend');
+    rejected.connection.stop();
+  }
 
   const late = fixture({ saved: true, delayed: true });
   late.connection.stop(); late.resume(); await flush();

@@ -10,6 +10,8 @@ import sys
 def configure(root, port, host='127.0.0.1'):
     if sys.platform != 'win32' or host not in {'127.0.0.1', 'localhost'}:
         return {'state': 'unsupported', 'message': '自动启动仅适用于 Windows 本机后台'}
+    if os.environ.get('KINBO_STARTED_BY_ZOTERO') == '1':
+        return {'state': 'zotero', 'message': '随 Zotero 启动本机后台，无需 Windows 计划任务'}
     root = Path(root).resolve()
     task_name = f'Kinbo Backend ({port})'
     try:

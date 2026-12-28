@@ -17,6 +17,7 @@ import urllib.request
 
 from flask import jsonify, request
 from utils import shared_api
+from utils.api_confirmation import APIConfirmations, profile_identity, profile_line
 from utils.codex_chat import CodexClient, CodexCancelled
 
 MAX_DOCUMENT_BYTES = 12 * 1024 * 1024
@@ -48,7 +49,7 @@ def api_answer(profile, messages, cancel, on_delta):
     if not endpoint.endswith('/chat/completions'):
         endpoint += '/chat/completions'
     body = {'model': profile.model, 'messages': copy.deepcopy(messages), 'stream': False}
-    complete, usage = '', {}
+    complete, usage, usage_complete = '', {}, True
     while True:
         if cancel.is_set():
             raise CodexCancelled('已停止后续请求，当前请求返回的内容保留')
@@ -76,6 +77,9 @@ def api_answer(profile, messages, cancel, on_delta):
         if text and text.strip() and text.strip() in complete:
             raise ValueError('API 续写重复了已有内容，已停止后续请求并保留回答')
         complete += text
+        usage_complete = usage_complete and all(
+            type(current_usage.get(key)) is int and current_usage[key] >= 0
+            for key in ('prompt_tokens', 'completion_tokens'))
         for key, value in current_usage.items():
             if type(value) is int and value >= 0:
                 usage[key] = usage.get(key, 0) + value
@@ -85,7 +89,8 @@ def api_answer(profile, messages, cancel, on_delta):
         if finish != 'length':
             if finish not in {'stop', 'end_turn'}:
                 raise ValueError('API 未正常完成回答，已生成内容保留')
-            return {'text': complete, 'reasoning': '', 'sources': [], 'usage': usage, 'finishReason': 'stop'}
+            return {'text': complete, 'reasoning': '', 'sources': [], 'usage': usage,
+                    'usageComplete': usage_complete, 'finishReason': 'stop'}
         if not text.strip():
             raise ValueError('API 达到输出上限但没有返回新正文，已停止续写')
         body['messages'].extend([{'role': 'assistant', 'content': text}, {'role': 'user', 'content':
@@ -100,6 +105,7 @@ class PaperChatManager:
         self.codex = codex or CodexClient(root_path)
         self.lock = threading.RLock()
         self.sessions, self.cancels = {}, {}
+        self.confirmations = APIConfirmations()
 
     def _path(self, session_id):
         if not isinstance(session_id, str) or not re.fullmatch(r'[a-f0-9]{32}', session_id):
@@ -171,7 +177,7 @@ class PaperChatManager:
             self._save(session)
             return self._public(session)
 
-    def start(self, session_id, values):
+    def start(self, session_id, values, *, preview=False):
         question = _checked_string(values.get('question'), '问题', 40000)
         mode = values.get('mode', 'api')
         if mode not in {'api', 'codex'}:
@@ -189,8 +195,11 @@ class PaperChatManager:
         profile = shared_api.resolve(self.root / 'config', values.get('provider')) if mode == 'api' else None
         if profile and model:
             profile = replace(profile, model=model)
-        if mode == 'codex' and not self.codex.status().get('authenticated'):
-            raise ValueError('请先登录 Codex 再发送问题')
+        if mode == 'codex':
+            if preview:
+                return {'backend': 'codex'}
+            if not self.codex.status().get('authenticated'):
+                raise ValueError('请先登录 Codex 再发送问题')
         selection = values.get('selection')
         with self.lock:
             session = self._get(session_id)
@@ -202,11 +211,18 @@ class PaperChatManager:
                     raise ValueError('选区的 PDF 页码无效')
                 selection = {'page': selection['page'], 'text':
                              _checked_string(selection.get('text'), '选中原文', 200000)}
+            if profile:
+                plan = self.confirmations.check(
+                    (session_id, question, selection, prompt, profile_identity(profile)),
+                    [profile_line('论文对话', profile)], preview=preview, token=values.get('apiConfirmation'))
+                if preview:
+                    return plan
             user = {'role': 'user', 'content': question, 'createdAt': now()}
             if selection:
                 user['selection'] = selection
             assistant = {'role': 'assistant', 'content': '', 'reasoning': '', 'sources': [],
                          'createdAt': now(), 'mode': mode, 'model': model or (profile.model if profile else ''),
+                         'provider': profile.label if profile else 'Codex',
                          'incomplete': True}
             session['messages'].extend([user, assistant])
             session.update(busy=True, error=None)
@@ -246,6 +262,10 @@ class PaperChatManager:
                 result = api_answer(profile, messages, cancel, checkpoint)
             checkpoint(result['text'], result.get('reasoning', ''))
             with self.lock:
+                if mode == 'codex' and result.get('model'):
+                    assistant['model'] = result['model']
+                if 'usageComplete' in result:
+                    assistant['usageComplete'] = result['usageComplete']
                 assistant.update(sources=result.get('sources', []), usage=result.get('usage', {}),
                                  searchQueries=result.get('searchQueries', []),
                                  searchPerformed=result.get('searchPerformed', False), incomplete=False)
@@ -260,6 +280,7 @@ class PaperChatManager:
                 assistant['incomplete'] = True
         finally:
             with self.lock:
+                assistant['finishedAt'] = now()
                 self.sessions[session_id]['busy'] = False
                 self.cancels.pop(session_id, None)
                 self._save(self.sessions[session_id])
@@ -340,6 +361,8 @@ def register_paper_chat(app, root_path):
                      lambda: result(lambda: {'session': manager.create(values())}), methods=['POST'])
     app.add_url_rule(prefix + '/sessions/<session_id>', 'paper_chat_session',
                      lambda session_id: result(lambda: {'session': manager.get(session_id)}))
+    app.add_url_rule(prefix + '/sessions/<session_id>/preview', 'paper_chat_preview',
+                     lambda session_id: result(lambda: manager.start(session_id, values(), preview=True)), methods=['POST'])
     app.add_url_rule(prefix + '/sessions/<session_id>/messages', 'paper_chat_message',
                      lambda session_id: result(lambda: {'session': manager.start(session_id, values())}), methods=['POST'])
     app.add_url_rule(prefix + '/sessions/<session_id>/cancel', 'paper_chat_cancel',

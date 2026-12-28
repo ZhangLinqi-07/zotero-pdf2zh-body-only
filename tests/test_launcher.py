@@ -17,6 +17,23 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class LauncherTests(unittest.TestCase):
+    def test_linked_zotero_start_only_marks_the_child_environment_when_requested(self):
+        with tempfile.TemporaryDirectory() as directory:
+            (Path(directory) / 'server.py').touch()
+            for linked in (False, True):
+                argv = ['run_body_only.py', '--server-dir', directory, '--port', '8892']
+                if linked:
+                    argv.append('--zotero-start')
+                with patch.object(sys, 'argv', argv), \
+                     patch.dict(os.environ, {'KINBO_STARTED_BY_ZOTERO': 'prior'}), \
+                     patch.object(run_body_only.urllib.request, 'build_opener', return_value=Mock(open=Mock(side_effect=OSError))), \
+                     patch.object(run_body_only.subprocess, 'Popen') as launch:
+                    launch.return_value.wait.return_value = 0
+                    launch.return_value.pid = 1234
+                    run_body_only.main()
+                    self.assertEqual(launch.call_args.kwargs['env'].get('KINBO_STARTED_BY_ZOTERO'), '1' if linked else None)
+                    self.assertEqual(os.environ['KINBO_STARTED_BY_ZOTERO'], 'prior')
+
     def test_loopback_health_check_does_not_use_a_system_proxy(self):
         class Handler(http.server.BaseHTTPRequestHandler):
             def do_GET(self):

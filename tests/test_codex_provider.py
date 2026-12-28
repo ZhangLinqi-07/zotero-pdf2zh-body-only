@@ -3,7 +3,10 @@ import json
 from pathlib import Path
 import sys
 import tempfile
+import threading
 import unittest
+from concurrent.futures import ThreadPoolExecutor
+from unittest.mock import patch
 
 from flask import Flask
 import toml
@@ -53,7 +56,8 @@ class CodexProviderTests(unittest.TestCase):
         result, changed = self.provider.translation_request(original, 'http://127.0.0.1:8893')
         self.assertTrue(changed)
         self.assertEqual(result['engine'], 'pdf2zh_next')
-        self.assertEqual(result['qps'], 1)
+        self.assertEqual(result['qps'], 2)
+        self.assertEqual(result['poolSize'], 2)
         self.assertEqual(result['llm_api']['apiUrl'], 'http://127.0.0.1:8893/api/codex/v1')
         self.assertEqual(result['llm_api']['model'], 'chosen-model')
         self.assertEqual(original['llm_api']['apiKey'], 'existing-key')
@@ -61,6 +65,17 @@ class CodexProviderTests(unittest.TestCase):
         self.assertNotIn('private-preserve-sentinel', path.read_text())
         self.assertIn('openaicompatible_detail', toml.load(path))
         self.assertEqual((self.root / 'config/config.toml').read_bytes(), self.original)
+        self.assertEqual(self.client.calls, [])
+
+    def test_translation_uses_current_codex_default_for_this_task_without_changing_settings(self):
+        configure(self.root, {'translationBackend': 'codex'})
+        with patch.object(self.client, 'status', return_value={'authenticated': True, 'configuredModel': 'active-model'}):
+            result, _ = self.provider.translation_request({}, 'http://127.0.0.1:8893')
+            self.assertEqual(result['llm_api']['model'], 'active-model')
+            self.assertEqual(settings(self.root)['model'], '')
+            configure(self.root, {'model': 'specific-model'})
+            result, _ = self.provider.translation_request({}, 'http://127.0.0.1:8893')
+            self.assertEqual(result['llm_api']['model'], 'specific-model')
         self.assertEqual(self.client.calls, [])
 
     def test_task_config_routes_main_and_glossary_engines_to_same_local_model(self):
@@ -116,6 +131,41 @@ class CodexProviderTests(unittest.TestCase):
             self.client.response = response
             with self.assertRaises(ValueError):
                 self.provider.complete({'messages': [{'role': 'user', 'content': 'translate'}]})
+
+    def test_two_paragraphs_can_run_together_but_extra_requests_wait(self):
+        both_started = threading.Barrier(3)
+        release = threading.Event()
+        lock = threading.Lock()
+        active, peak, started = 0, 0, 0
+
+        def answer(prompt, **kwargs):
+            nonlocal active, peak, started
+            with lock:
+                active += 1
+                peak = max(peak, active)
+                started += 1
+                first_pair = started <= 2
+            try:
+                if first_pair:
+                    both_started.wait(timeout=5)
+                release.wait(timeout=5)
+                return {'text': prompt, 'finishReason': 'stop'}
+            finally:
+                with lock:
+                    active -= 1
+
+        with patch.object(self.client, 'answer', side_effect=answer), ThreadPoolExecutor(max_workers=4) as workers:
+            futures = [workers.submit(self.provider.complete, {
+                'messages': [{'role': 'user', 'content': f'paragraph-{index}'}]}) for index in range(4)]
+            try:
+                both_started.wait(timeout=5)
+                with lock:
+                    self.assertEqual(started, 2)
+            finally:
+                release.set()
+            for index, future in enumerate(futures):
+                self.assertIn(f'paragraph-{index}', future.result(timeout=5)['choices'][0]['message']['content'])
+        self.assertEqual(peak, 2)
 
     def test_settings_do_not_contain_credentials(self):
         self.http.post('/api/model-backend', json={'translationBackend': 'codex', 'model': 'chosen-model'})

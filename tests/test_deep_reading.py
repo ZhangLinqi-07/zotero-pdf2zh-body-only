@@ -48,10 +48,10 @@ class StructuredReadingTests(unittest.TestCase):
         self.search = search_patch.start()
         self.addCleanup(search_patch.stop)
 
-    def configured(self):
+    def configured(self, endpoint='http://127.0.0.1:19876/v1'):
         data = {'siliconflowfree': True, 'openaicompatible_detail': {
             'openai_compatible_api_key': self.key, 'openai_compatible_model': 'local-reading-model',
-            'openai_compatible_base_url': 'http://127.0.0.1:19876/v1'}}
+            'openai_compatible_base_url': endpoint}}
         (self.root / 'config/config.toml').write_text(toml.dumps(data), encoding='utf-8')
 
     def pdf(self, pages=2, dense=False):
@@ -78,6 +78,65 @@ class StructuredReadingTests(unittest.TestCase):
             time.sleep(.02)
         self.fail('Reading job did not complete')
 
+    def confirmed_job(self, document, **fields):
+        data = {'documentId': document['id'], **fields}
+        preview = self.client.post('/api/reading/preview', json=data)
+        self.assertEqual(preview.status_code, 200, preview.json)
+        return self.client.post('/api/reading/jobs', json={**data, 'apiConfirmation': preview.json['confirmationId']})
+
+    def test_confirmation_covers_search_and_reading_is_one_time_and_bound_to_configuration(self):
+        self.configured()
+        data = {'documentId': self.upload()['id']}
+        self.client.post('/api/reading/sync-translation-api', json={
+            'service': 'deepseek', 'model': 'deepseek-flash', 'apiKey': 'private-search-fixture'})
+        self.manager.configure({'searchProvider': 'deepseek'})
+        with patch.object(shared_api, 'read_pdf', return_value=('完成。', {}, 'stop')) as reader:
+            self.assertEqual(self.client.post('/api/reading/jobs', json=data).status_code, 400)
+            preview = self.client.post('/api/reading/preview', json=data).json
+            self.assertIn('DeepSeek 搜索工具', preview['message'])
+            self.assertNotIn('deepseek-flash', preview['message'])
+            self.assertIn('local-reading-model', preview['message'])
+            self.assertNotIn('private-search-fixture', str(preview))
+            self.assertNotIn(self.key, str(preview))
+            self.manager.configure({'searchProvider': 'auto'})
+            data['apiConfirmation'] = preview['confirmationId']
+            self.assertEqual(self.client.post('/api/reading/jobs', json=data).status_code, 400)
+            self.search.assert_not_called()
+            reader.assert_not_called()
+            self.assertFalse(self.manager.jobs)
+            data['apiConfirmation'] = self.client.post('/api/reading/preview', json=data).json['confirmationId']
+            job = self.client.post('/api/reading/jobs', json=data).json['job']
+            self.wait_job(job['id'])
+            self.assertEqual(self.client.post('/api/reading/jobs', json=data).status_code, 400)
+            reader.assert_called_once()
+            self.search.assert_called_once()
+
+    def test_per_document_search_is_bound_to_consent_and_does_not_change_the_default(self):
+        self.configured()
+        self.client.post('/api/reading/sync-translation-api', json={
+            'service': 'deepseek', 'model': 'deepseek-flash', 'apiKey': 'private-search-fixture'})
+        document = self.upload()
+        data = {'documentId': document['id'], 'provider': 'openaicompatible', 'searchProvider': 'deepseek'}
+        with patch.object(shared_api, 'read_pdf', return_value=('完整正文。', {}, 'stop')) as reader:
+            plan = self.client.post('/api/reading/preview', json=data).json
+            self.assertIn('DeepSeek 搜索工具', plan['message'])
+            self.assertIn('local-reading-model', plan['message'])
+            changed = {**data, 'searchProvider': 'auto', 'apiConfirmation': plan['confirmationId']}
+            self.assertEqual(self.client.post('/api/reading/jobs', json=changed).status_code, 400)
+            for invalid in ('', 'invalid', 'codex', [], True):
+                invalid_request = {**data, 'searchProvider': invalid}
+                self.assertEqual(self.client.post('/api/reading/preview', json=invalid_request).status_code, 400)
+            reader.assert_not_called()
+            self.search.assert_not_called()
+            accepted = self.confirmed_job(document, provider='openaicompatible', searchProvider='deepseek')
+            completed = self.wait_job(accepted.json['job']['id'])
+            self.assertEqual(completed['searchService'], 'DeepSeek 搜索工具')
+            self.assertEqual(completed['state'], 'completed')
+            self.assertTrue(completed['finishedAt'])
+            self.assertEqual(self.search.call_args.args[0].provider, 'deepseek')
+            self.assertEqual(self.manager.options()['searchProvider'], 'auto')
+            reader.assert_called_once()
+
     def test_free_translation_cannot_start_reading_without_user_api(self):
         document = self.upload()
         with patch.object(shared_api, 'read_pdf') as call:
@@ -92,7 +151,7 @@ class StructuredReadingTests(unittest.TestCase):
         document = self.manager.add_document(self.pdf(pages=3), 'paper.pdf', {
             'clientID': 'a' * 32, 'libraryID': 1, 'parentKey': 'ABCD1234', 'attachmentKey': 'PDFK1234'})
         with patch.object(shared_api, 'read_pdf', return_value=('完整图像笔记。', {}, 'stop')) as call:
-            result = self.client.post('/api/reading/jobs', json={'documentId': document['id']})
+            result = self.confirmed_job(document)
             job = self.wait_job(result.json['job']['id'])
         self.assertEqual(job['state'], 'completed')
         self.assertEqual(job['inputMode'], 'images')
@@ -109,7 +168,7 @@ class StructuredReadingTests(unittest.TestCase):
             'service': 'deepseek', 'model': 'deepseek-flash', 'apiKey': self.key})
         document = self.upload()
         with patch('utils.page_images.DEEPSEEK_BODY_LIMIT', 40), patch.object(shared_api, 'read_pdf') as call:
-            result = self.client.post('/api/reading/jobs', json={'documentId': document['id']})
+            result = self.confirmed_job(document)
             job = self.wait_job(result.json['job']['id'])
         self.assertEqual(job['state'], 'failed')
         self.assertEqual(job['apiCalls'], 0)
@@ -140,7 +199,7 @@ class StructuredReadingTests(unittest.TestCase):
             calls.append((profile, pdf, prompt, options))
             return '## 方法\n\n公式为 $x_i^2$。\n\n$$E=mc^2$$\n\n研究边界见 PDF 第 2 页。', {'prompt_tokens': 50, 'completion_tokens': 20, 'total_tokens': 70}, 'stop'
         with patch.object(shared_api, 'read_pdf', side_effect=answer):
-            response = self.client.post('/api/reading/jobs', json={'documentId': document['id']})
+            response = self.confirmed_job(document)
             job = self.wait_job(response.json['job']['id'])
         self.assertEqual(job['state'], 'completed')
         self.assertEqual(calls[0][0].key, self.key)
@@ -156,7 +215,7 @@ class StructuredReadingTests(unittest.TestCase):
         download.close()
 
     def test_shared_configuration_updates_translation_table_and_keeps_other_settings(self):
-        self.configured()
+        self.configured('https://example.org/v1')
         response = self.client.post('/api/reading/config', json={'endpoint': 'https://example.org/v1', 'model': 'new-model', 'apiKey': ''})
         self.assertEqual(response.status_code, 200)
         data = toml.load(self.root / 'config/config.toml')
@@ -187,7 +246,7 @@ class StructuredReadingTests(unittest.TestCase):
                 self.assertIn('LAST_PAGE_8', actual[-1].get_text())
             return '完整 PDF 阅读笔记。', {'prompt_tokens': 10, 'completion_tokens': 5}, 'stop'
         with patch.object(shared_api, 'read_pdf', side_effect=answer):
-            result = self.client.post('/api/reading/jobs', json={'documentId': document['id']})
+            result = self.confirmed_job(document)
             job = self.wait_job(result.json['job']['id'])
         self.assertEqual(seen, [original])
         self.assertEqual(job['apiCalls'], 1)
@@ -204,7 +263,7 @@ class StructuredReadingTests(unittest.TestCase):
         with patch.object(pymupdf.Page, 'get_text', side_effect=AssertionError('Local extraction must not run')):
             document = self.manager.add_document(original, 'scanned.pdf')
         with patch.object(shared_api, 'read_pdf', return_value=('扫描 PDF 阅读。', {}, 'stop')) as api:
-            result = self.client.post('/api/reading/jobs', json={'documentId': document['id']})
+            result = self.confirmed_job(document)
             job = self.wait_job(result.json['job']['id'])
         self.assertEqual(job['state'], 'completed')
         self.assertEqual(api.call_args.args[1], original)
@@ -216,7 +275,7 @@ class StructuredReadingTests(unittest.TestCase):
         outputs = [(f'正文段落 {index} 的独立证据。', {'prompt_tokens': 1, 'completion_tokens': 2}, 'length') for index in range(4)]
         outputs.append(('全部内容完成。', {'prompt_tokens': 1, 'completion_tokens': 2}, 'stop'))
         with patch.object(shared_api, 'read_pdf', side_effect=outputs) as api:
-            result = self.client.post('/api/reading/jobs', json={'documentId': document['id']})
+            result = self.confirmed_job(document)
             job = self.wait_job(result.json['job']['id'])
         self.assertEqual(api.call_count, 5)
         self.assertEqual(job['state'], 'completed')
@@ -231,7 +290,7 @@ class StructuredReadingTests(unittest.TestCase):
         self.manager.configure({'inputPrice': 1, 'outputPrice': 3, 'unitCny': 1})
         document = self.upload()
         with patch.object(shared_api, 'read_pdf', return_value=('报告完成。', {'prompt_tokens': 1000, 'completion_tokens': 2000, 'total_tokens': 3000}, 'stop')):
-            result = self.client.post('/api/reading/jobs', json={'documentId': document['id']})
+            result = self.confirmed_job(document)
             job = self.wait_job(result.json['job']['id'])
         self.assertAlmostEqual(job['estimatedReadingTokenCny'], .007)
         self.assertIsNone(job['estimatedCny'])
@@ -241,7 +300,7 @@ class StructuredReadingTests(unittest.TestCase):
         self.configured()
         document = self.upload()
         with patch.object(shared_api, 'read_pdf', return_value=('Complete report.', {}, 'stop')) as reader:
-            started = self.client.post('/api/reading/jobs', json={'documentId': document['id']})
+            started = self.confirmed_job(document)
             job = self.wait_job(started.json['job']['id'])
         self.search.assert_called_once()
         self.assertIn('https://publisher.example/paper', reader.call_args.args[3])
@@ -256,7 +315,7 @@ class StructuredReadingTests(unittest.TestCase):
         document = self.upload()
         self.search.side_effect = ValueError('搜索工具没有返回可验证的网页来源')
         with patch.object(shared_api, 'read_pdf') as reader:
-            started = self.client.post('/api/reading/jobs', json={'documentId': document['id']})
+            started = self.confirmed_job(document)
             job = self.wait_job(started.json['job']['id'])
         reader.assert_not_called()
         self.assertEqual(job['state'], 'failed')
@@ -274,7 +333,7 @@ class StructuredReadingTests(unittest.TestCase):
             return self.search_fixture
         self.search.side_effect = search
         with patch.object(shared_api, 'read_pdf') as reader:
-            started = self.client.post('/api/reading/jobs', json={'documentId': document['id']}).json['job']
+            started = self.confirmed_job(document).json['job']
             self.assertTrue(entered.wait(2))
             self.manager.request_cancel(started['id'])
             release.set()
@@ -290,7 +349,7 @@ class StructuredReadingTests(unittest.TestCase):
         self.manager.configure({'searchProvider': 'deepseek'})
         document = self.upload()
         with patch.object(shared_api, 'read_pdf', return_value=('Complete.', {}, 'stop')):
-            started = self.client.post('/api/reading/jobs', json={'documentId': document['id']})
+            started = self.confirmed_job(document)
             job = self.wait_job(started.json['job']['id'])
         self.assertEqual(job['state'], 'completed')
         self.assertEqual(self.search.call_args.args[0].provider, 'deepseek')
@@ -301,13 +360,26 @@ class StructuredReadingTests(unittest.TestCase):
         self.manager.configure({'inputPrice': 1, 'outputPrice': 3, 'unitCny': 1})
         document = self.upload()
         with patch.object(shared_api, 'read_pdf', return_value=('报告完成。', {}, 'stop')):
-            result = self.client.post('/api/reading/jobs', json={'documentId': document['id']})
+            result = self.confirmed_job(document)
             job = self.wait_job(result.json['job']['id'])
         self.assertFalse(job['usageComplete'])
         self.assertIsNone(job['estimatedCny'])
 
-    def test_shared_endpoint_accepts_full_chat_url_without_breaking_translation(self):
+    def test_changed_endpoint_cannot_reuse_another_services_credential(self):
         self.configured()
+        previous = (self.root / 'config/config.toml').read_bytes()
+        body = {'endpoint': 'https://other.example/v1', 'model': 'new-model'}
+        denied = self.client.post('/api/reading/config', json=body)
+        self.assertEqual(denied.status_code, 400)
+        self.assertIn('新服务的密钥', denied.json['message'])
+        self.assertEqual((self.root / 'config/config.toml').read_bytes(), previous)
+        allowed = self.client.post('/api/reading/config', json={**body, 'apiKey': 'synthetic-replacement'})
+        self.assertEqual(allowed.status_code, 200)
+        self.assertNotIn('synthetic-replacement', str(allowed.json))
+        self.assertEqual(shared_api.resolve(self.root / 'config').endpoint, body['endpoint'])
+
+    def test_shared_endpoint_accepts_full_chat_url_without_breaking_translation(self):
+        self.configured('https://example.org/v1')
         response = self.client.post('/api/reading/config', json={'endpoint': 'https://example.org/v1/chat/completions', 'model': 'new-model'})
         self.assertEqual(response.status_code, 200)
         profile = shared_api.resolve(self.root / 'config')
@@ -338,7 +410,7 @@ class StructuredReadingTests(unittest.TestCase):
         self.configured()
         document, target = self.bound_document()
         with patch.object(shared_api, 'read_pdf', return_value=('## Evidence\n\n$x_i$ and $$E=mc^2$$', {}, 'stop')):
-            result = self.client.post('/api/reading/jobs', json={'documentId': document['id'], 'zoteroTarget': {'parentKey': 'WRONGKEY'}})
+            result = self.confirmed_job(document, zoteroTarget={'parentKey': 'WRONGKEY'})
             job = self.wait_job(result.json['job']['id'])
         self.assertEqual(job['zoteroTarget'], target)
         self.assertEqual(job['noteState'], 'pending')
@@ -356,7 +428,7 @@ class StructuredReadingTests(unittest.TestCase):
         self.configured()
         document, target = self.bound_document()
         with patch.object(shared_api, 'read_pdf', return_value=('A complete report', {}, 'stop')) as model:
-            result = self.client.post('/api/reading/jobs', json={'documentId': document['id']})
+            result = self.confirmed_job(document)
             job = self.wait_job(result.json['job']['id'])
             route = '/api/reading/jobs/' + job['id'] + '/zotero-note'
             self.assertEqual(self.client.post(route, json={'clientID': 'b' * 32, 'state': 'saved', 'noteKey': 'NOTE1234'}).status_code, 400)
@@ -376,7 +448,7 @@ class StructuredReadingTests(unittest.TestCase):
         self.configured()
         document = self.upload()
         with patch.object(shared_api, 'read_pdf', return_value=('A complete report', {}, 'stop')):
-            result = self.client.post('/api/reading/jobs', json={'documentId': document['id']})
+            result = self.confirmed_job(document)
             job = self.wait_job(result.json['job']['id'])
         self.assertNotIn('noteState', job)
         self.assertEqual(self.manager.pending_notes('a' * 32), [])
@@ -391,10 +463,10 @@ class StructuredReadingTests(unittest.TestCase):
             release.wait(4)
             return 'Completed report', {}, 'stop'
         with patch.object(shared_api, 'read_pdf', side_effect=model) as call:
-            initial = self.client.post('/api/reading/jobs', json={'documentId': first['id']}).json['job']
+            initial = self.confirmed_job(first).json['job']
             self.assertTrue(entered.wait(2))
             try:
-                repeat = self.client.post('/api/reading/jobs', json={'documentId': second['id']}).json['job']
+                repeat = self.confirmed_job(second).json['job']
                 self.assertEqual(initial['id'], repeat['id'])
             finally:
                 release.set()
@@ -413,7 +485,7 @@ class StructuredReadingTests(unittest.TestCase):
         self.assertEqual(options['requestTimeout'], 0)
         document = self.upload()
         with patch.object(shared_api, 'read_pdf', return_value=('Complete.', {}, 'stop')) as api:
-            response = self.client.post('/api/reading/jobs', json={'documentId': document['id']})
+            response = self.confirmed_job(document)
             self.wait_job(response.json['job']['id'])
         self.assertEqual(api.call_args.kwargs['timeout'], None)
         self.assertNotIn('max_tokens', api.call_args.kwargs)
@@ -422,7 +494,7 @@ class StructuredReadingTests(unittest.TestCase):
         self.configured()
         document, target = self.bound_document()
         with patch.object(shared_api, 'read_pdf', side_effect=[('已经生成的方法和公式。', {}, 'length'), ValueError('网络等待失败')]):
-            response = self.client.post('/api/reading/jobs', json={'documentId': document['id']})
+            response = self.confirmed_job(document)
             job = self.wait_job(response.json['job']['id'])
         self.assertEqual(job['state'], 'partial')
         self.assertEqual(job['noteState'], 'pending')
@@ -436,7 +508,7 @@ class StructuredReadingTests(unittest.TestCase):
         self.configured()
         document = self.upload()
         with patch.object(shared_api, 'read_pdf', return_value=('完全重复的内容。', {}, 'length')) as api:
-            response = self.client.post('/api/reading/jobs', json={'documentId': document['id']})
+            response = self.confirmed_job(document)
             job = self.wait_job(response.json['job']['id'])
         self.assertEqual(api.call_count, 2)
         self.assertEqual(job['state'], 'partial')
@@ -451,7 +523,7 @@ class StructuredReadingTests(unittest.TestCase):
             release.wait(4)
             return '这部分证据已经生成。', {}, 'length'
         with patch.object(shared_api, 'read_pdf', side_effect=waiting) as api:
-            response = self.client.post('/api/reading/jobs', json={'documentId': document['id']})
+            response = self.confirmed_job(document)
             job_id = response.json['job']['id']
             try:
                 self.assertTrue(entered.wait(2))
@@ -489,7 +561,7 @@ class StructuredReadingTests(unittest.TestCase):
         self.configured()
         document = self.upload()
         with patch.object(shared_api, 'read_pdf', side_effect=[('', {}, 'length'), ('最终完整笔记。', {}, 'stop')]) as api:
-            response = self.client.post('/api/reading/jobs', json={'documentId': document['id']})
+            response = self.confirmed_job(document)
             job = self.wait_job(response.json['job']['id'])
         self.assertEqual(api.call_count, 2)
         self.assertEqual(job['state'], 'completed')
@@ -501,7 +573,7 @@ class StructuredReadingTests(unittest.TestCase):
         responses = [('', {}, 'length'), ('正文第一部分。', {}, 'length'),
                      ('', {}, 'length'), ('正文第二部分与总结。', {}, 'stop')]
         with patch.object(shared_api, 'read_pdf', side_effect=responses) as api:
-            started = self.client.post('/api/reading/jobs', json={'documentId': document['id']})
+            started = self.confirmed_job(document)
             job = self.wait_job(started.json['job']['id'])
         self.assertEqual(api.call_count, 4)
         self.assertEqual(job['state'], 'completed')

@@ -5,34 +5,40 @@
   "babeldoc": "0.6.2",
   "files": {
     "index.html": {
-      "after_sha256": "532e3a156fa6152c18c56046b05e011b465497f3a0b43d4c68b45c21dbed3305",
+      "after_sha256": "6620f47a7fe0789fb33153ea64c2ea39adf866e5d7e9e9057890cdf590cab2d9",
       "before_sha256": "0aa5ef966b1afd8c04fc19d9d115762f43be91859b45ddd973101c0c774eca3d"
     },
     "prompts/deep_reading_zh.txt": {
       "after_sha256": "ad4ce7158191580b53587d7e3527d74c5155c7ac2b2e49fc295598080d8600a1"
     },
     "server.py": {
-      "after_sha256": "f968114ff374a1e849e56ca134fcb87a48cf1a6f6b482ea98dee069f5873f104",
+      "after_sha256": "0610193240c04c718eeca9d710b3da38da9306c345e8f8b74fb4bd8f4617be47",
       "before_sha256": "07e30b18912abe9d78d4993542ee9b5f277fd4f2f35d55d056bbabd8327ebfee"
     },
+    "utils/api_confirmation.py": {
+      "after_sha256": "40ade1990f0ad511b97c15c3877b30e7fdb986db146862ff06bdce3059f49c2c"
+    },
     "utils/codex_chat.py": {
-      "after_sha256": "5589e771e9120e8588dcae68344d2f499cd8c8df9fa34ca375882bc81ca67cf7"
+      "after_sha256": "0f511328e8beebfc22b3ed770b341a18e454fb451d41b6ee40ff8147fb8f75f2"
     },
     "utils/codex_provider.py": {
-      "after_sha256": "914a65adfc6236546268efdddd3162503cfe33eac518c57d64945fadddcf0253"
+      "after_sha256": "95b5741eaf4f3c517bdb73a53652f352e27486c63e1d956a4d6d19b5dfaf5a54"
     },
     "utils/codex_reading.py": {
-      "after_sha256": "6d1b7c7b8bbfc0d66d9c36d833fb75bfb340f490a6f3c701fc24b46be4a0d1f4"
+      "after_sha256": "1bc18f9c747cd03a3d0b49acee034fa13159315bf2532a16f97d7ca8c14e7861"
+    },
+    "utils/dashboard.py": {
+      "after_sha256": "d7e992599e25a2aa2cead5015cc7cd9a22035f81a4a87dac3753f8d5a4af3d61"
     },
     "utils/deep_reading.py": {
-      "after_sha256": "cc3aa318d43e886e2477b5657f2b12f0dc0e45780ffdf9437ab8e2cf935e6fb2"
+      "after_sha256": "5eef3cce9d5954c4419793bb9883f7a291d91739f1fa93c399b38711ccb099ba"
     },
     "utils/environment_lifecycle.py": {
       "after_sha256": "ca95ad449599a5027d7cc21d18f753821840c3741e1bbb9e7eb895bd24418bfb",
       "before_sha256": "0c5595f5dd3390d5f6cf2b52bc0ae2de2a46cf32336e4242a68d5dbdddefad78"
     },
     "utils/execute.py": {
-      "after_sha256": "6397138d3101e66f006d1bbea00bff322de2caac7715c05c517db24615453483",
+      "after_sha256": "f175410b8833bf2f6287dd665999b88a384b4bb069bd248aa91c5f2f861de085",
       "before_sha256": "41537bfc5eb078c4d47f193990d47180e698c34aa5b36a2a39dac8ff84ad624e"
     },
     "utils/kinbo_update.py": {
@@ -57,16 +63,16 @@
       "after_sha256": "3609e0304f8a0bae1d2a48c16e76a5fd3102b49d848f5dbf60d95e4e196a4895"
     },
     "utils/paper_chat.py": {
-      "after_sha256": "a74b6d0b1cfe4e86d3ae3a497531419411eca1951e4d43ba1f4963746b62be9e"
+      "after_sha256": "7ebbd275ee4bf3130fb018e11e9cfd20c4a61c499c2de1764796f86fa93734ac"
     },
     "utils/section_skip.py": {
       "after_sha256": "36511bd23b06870625be44c0274de1dd955c8563eb25ef6f845c4e06024e4af1"
     },
     "utils/section_skip_runtime.py": {
-      "after_sha256": "58cc726e10ae92e03a1af7f719c137d50a92d9b1188b29cab9d5e7ffbf07fbfd"
+      "after_sha256": "321c358b3e23951c2afb3e8bdf2878d5e815bd94d4713f67b2b2125db59d24aa"
     },
     "utils/shared_api.py": {
-      "after_sha256": "06a51509b46e281bb51a15dd8839b4a8c011455f51429839c0300ad335fdd195"
+      "after_sha256": "f98f8102dbee05da30d4a9413769920d52898cfd4e8f8c40a9bb4c94d9567916"
     },
     "utils/table_text.py": {
       "after_sha256": "c7d8b0e71d7e5090bf79943a903d955c3a68cfa1a98a9a6e6d10037ac654b308"
@@ -75,16 +81,25 @@
       "after_sha256": "eb84c1396303db6bd4afc13c1822cc2333171bde98565020718d08948b39931b"
     },
     "utils/web_research.py": {
-      "after_sha256": "155ded28df6df9b7f833617d3f7ab4faf3fa40c5e1c0bfb6e931e9cd7a8b51ae"
+      "after_sha256": "4984639b5a8351ea37b398fda24584521ba80e88ec64e831c8cca8ed4b542b72"
     },
     "utils/windows_autostart.py": {
-      "after_sha256": "b88a415f2a634d793a442ef8730513826d843d67905b767e41e015bf4bb9e263"
+      "after_sha256": "8e50be74657305b4afdc69d0b57b750a8850ae9eb4a039d696370005272b4fdf"
+    },
+    "web/activity.js": {
+      "after_sha256": "4ba0c5e1704b160c75e582d02fda3855ec2183b467f70c2c4fc5ad9617ac7c80"
+    },
+    "web/dashboard.js": {
+      "after_sha256": "6d3cd37fe5c5c26fc0c0bb61de3680106e4d1aceda87c36bb23e6625ce1cb73c"
+    },
+    "web/desk-icons.js": {
+      "after_sha256": "d7ee3a5490a472c6ff53306a8b863144611d9fb912df89a2ee7271381a6f4d4d"
     },
     "web/enhancements.css": {
-      "after_sha256": "03cd3f05a6f7f5a34d87333d00a23372a747bd47bb9c021bfae036858e418ddb"
+      "after_sha256": "8bd4e121fe8bc321d81e565da701c8459cdd36802f33f880ffcde52c4185dda1"
     },
     "web/reading.js": {
-      "after_sha256": "bcf02195a64d80f163378eeb982c9c0ab3e0e41464aa7ecac0451f12334dec23"
+      "after_sha256": "0010ebdc8aa7a2b4a5427ca2f486b1c91761bd345ca1422c0e4f6c9a7da7aa4d"
     },
     "web/vendor/dompurify-LICENSE-0.txt": {
       "after_sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"

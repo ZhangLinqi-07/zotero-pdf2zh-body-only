@@ -138,7 +138,7 @@ def research(profile, document, timeout=None):
     except (urllib.error.URLError, TimeoutError):
         raise ValueError('联网检索连接失败或等待超时，未开始整篇阅读，也未自动重试') from None
     result = sources_from_response(data, protocol)
-    result.update(protocol=protocol, provider=profile.label, model=profile.model, apiCalls=1,
+    result.update(protocol=protocol, provider=profile.label, model=None if protocol == 'deepseek' else profile.model, apiCalls=1,
                   searchedAt=datetime.now(timezone.utc).isoformat())
     result['usage'], result['usageComplete'] = _usage(data, protocol)
     if protocol == 'deepseek':

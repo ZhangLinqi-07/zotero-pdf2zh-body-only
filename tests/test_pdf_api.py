@@ -181,7 +181,9 @@ class PdfAPITests(unittest.TestCase):
                 content = pdf.tobytes()
             target = {'clientID': 'a' * 32, 'libraryID': 1, 'parentKey': 'ABCD1234', 'attachmentKey': 'PDFK1234', 'title': 'Original paper'}
             uploaded = client.post('/api/reading/documents', json={'fileName': 'paper.pdf', 'fileContent': base64.b64encode(content).decode(), 'zoteroTarget': target}).json['document']
-            job = client.post('/api/reading/jobs', json={'documentId': uploaded['id']}).json['job']
+            data = {'documentId': uploaded['id']}
+            preview = client.post('/api/reading/preview', json=data).json
+            job = client.post('/api/reading/jobs', json={**data, 'apiConfirmation': preview['confirmationId']}).json['job']
             deadline = time.monotonic() + 5
             while job['state'] == 'running' and time.monotonic() < deadline:
                 time.sleep(.02)

@@ -15,7 +15,8 @@ class Element {
 (async () => {
   const elements = new Map(), calls = [], loadHandlers = [];
   const get = id => { if (!elements.has(id)) elements.set(id, new Element()); return elements.get(id); };
-  let authenticated = true, available = true, backend = 'api';
+  let authenticated = true, available = true, backend = 'api', accept = false;
+  const prompts = [];
   const profiles = () => [
     { id: 'openaicompatible', label: 'Existing API', model: 'existing-model', endpoint: 'https://example.invalid/v1', configured: true },
     { id: 'codex', label: 'Codex', model: 'Default', configured: authenticated },
@@ -23,11 +24,12 @@ class Element {
   const location = { href: 'http://127.0.0.1:19739/?api=openaicompatible', hash: '' };
   const scope = vm.createContext({
     document: { getElementById: get, createElement: () => new Element(), createTextNode: text => ({ textContent: text }), querySelectorAll: () => [] },
-    window: { addEventListener: (name, callback) => { if (name === 'load') loadHandlers.push(callback); } },
+    window: { confirm: message => { prompts.push(message); return accept; },
+      addEventListener: (name, callback) => { if (name === 'load') loadHandlers.push(callback); } },
     location, history: { replaceState: (_, __, url) => { location.href = String(url); } }, URL,
     MutationObserver: class { observe() {} }, setTimeout: () => 1, clearTimeout() {}, console,
     fetch: async (url, options) => {
-      calls.push({ url, method: options?.method || 'GET' });
+      calls.push({ url, method: options?.method || 'GET', data: options?.body && JSON.parse(options.body) });
       let result = { status: 'success' };
       if (url === '/api/reading/config') {
         if (options?.method === 'POST') backend = JSON.parse(options.body).backend || backend;
@@ -39,7 +41,8 @@ class Element {
       else if (url === '/api/paper-chat/login') result = { status: 'error', message: 'Codex login fixture failed' };
       else if (url.startsWith('/api/paper-chat/models')) result = { ...result, models: [] };
       else if (url === '/api/model-backend') result = { ...result, settings: { translationBackend: 'api', model: '' } };
-      else if (url === '/api/reading/jobs') result = { ...result, jobs: [] };
+      else if (url === '/api/reading/preview') result = { ...result, backend: 'api', message: '阅读 existing-model，检索 deepseek-flash', confirmationId: 'read-once' };
+      else if (url === '/api/reading/jobs' || url === '/api/reading/jobs?summary=1') result = { ...result, jobs: [], job: { state: 'completed', model: 'test' } };
       else if (url === '/api/reading/documents') result = { ...result, document: { id: 'a'.repeat(32), filename: 'synthetic.pdf', pages: 2 } };
       else if (url === '/translatedInfo') result = { ...result, files: [] };
       else throw new Error('Unexpected route ' + url);
@@ -55,14 +58,17 @@ class Element {
   get('translationBackend').value = 'codex';
   await get('saveModelBackend').handlers.click();
   assert.equal(get('readingProvider').value, 'codex', 'Saving Codex must override the previous API and URL query');
+  await get('refreshCodex').handlers.click();
+  assert.equal(get('readingProvider').value, 'codex', 'Refresh must ignore an old API URL');
+  assert.equal(get('readingSearchProvider').disabled, true);
+  assert.equal(get('readingSearchProvider').value, 'codex');
   authenticated = false;
-  // Refresh without the original query to exercise login expiry and retained selection.
-  location.href = 'http://127.0.0.1:19739/';
   await get('refreshSharedApi').handlers.click();
   assert.equal(get('readingProvider').value, 'codex', 'Login expiry must not silently choose the paid API');
   assert.equal(get('startReading').disabled, true);
   get('readingProvider').value = 'openaicompatible';
   get('readingProvider').handlers.change();
+  assert.equal(get('readingSearchProvider').disabled, false);
   assert.equal(get('startReading').disabled, false, 'An explicit API selection can enable reading');
   available = false;
   const modelCalls = calls.filter(call => call.url.startsWith('/api/paper-chat/models')).length;
@@ -82,5 +88,25 @@ class Element {
   assert.equal(get('codexLoginInfo').textContent, 'Codex login fixture failed');
   assert.equal(get('readingStatus').textContent, readingStatus, 'Codex login errors stay beside the login controls');
   assert.equal(calls.filter(call => call.url === '/api/reading/jobs' && call.method === 'POST').length, 0);
+  const submitted = () => calls.filter(call => call.url === '/api/reading/jobs' && call.method === 'POST');
+  await get('startReading').handlers.click();
+  assert.equal(submitted().length, 0);
+  assert.match(prompts[0], /deepseek-flash/);
+  assert.equal(get('startReading').disabled, false);
+  accept = true;
+  await get('startReading').handlers.click();
+  assert.equal(submitted().length, 1);
+  assert.equal(submitted()[0].data.apiConfirmation, 'read-once');
+  assert.equal(submitted()[0].data.searchProvider, 'auto');
+  assert.equal(calls.find(call => call.url === '/api/reading/preview').data.searchProvider, 'auto');
+  authenticated = true;
+  await get('refreshCodex').handlers.click();
+  get('readingProvider').value = 'codex';
+  get('readingProvider').handlers.change();
+  await get('startReading').handlers.click();
+  assert.equal(prompts.length, 2);
+  assert.equal(submitted()[1].data.provider, 'codex');
+  assert.equal(submitted()[1].data.apiConfirmation, undefined);
+  assert.equal(submitted()[1].data.searchProvider, undefined);
   console.log('Reading backend selection and expired-login billing isolation passed');
 })().catch(error => { console.error(error); process.exit(1); });

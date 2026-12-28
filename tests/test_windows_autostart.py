@@ -45,6 +45,13 @@ class WindowsAutostartTests(unittest.TestCase):
                 self.assertEqual(windows_autostart.configure(self.root, 8891, host)['state'], 'unsupported')
                 run.assert_not_called()
 
+    def test_already_linked_plugin_never_registers_a_logon_task(self):
+        with patch.object(windows_autostart.sys, 'platform', 'win32'), \
+             patch.dict(windows_autostart.os.environ, {'KINBO_STARTED_BY_ZOTERO': '1'}), \
+             patch.object(windows_autostart.subprocess, 'run') as run:
+            self.assertEqual(windows_autostart.configure(self.root, 8893)['state'], 'zotero')
+            run.assert_not_called()
+
     def test_registration_failure_is_visible_without_exposing_raw_errors(self):
         for outcome in [Mock(returncode=1), OSError('PRIVATE_SENTINEL')]:
             with patch.object(windows_autostart.sys, 'platform', 'win32'), \

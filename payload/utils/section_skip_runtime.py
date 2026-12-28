@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # Body-only modifications by ZhangLinqi-07, 2026-10-21. See NOTICE.md.
 """Per-process BabelDOC filtering for a locally generated, immutable section plan."""
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from functools import wraps
 from pathlib import Path
 import argparse
@@ -98,6 +98,59 @@ def install_graphics_copy_support():
         LazyPassthroughInstruction.__deepcopy__ = copy_graphics_instruction
 
 
+def install_progress_reporting():
+    if os.environ.get('KINBO_PROGRESS_EVENTS') != '1':
+        return
+    from pdf2zh_next import high_level
+
+    def create_progress_handler(*args, **kwargs):
+        def report(event):
+            if event.get('type') in {'progress_start', 'progress_update', 'progress_end'}:
+                fields = {key: event[key] for key in (
+                    'overall_progress', 'stage', 'stage_current', 'stage_total')}
+                print('[kinbo-progress] ' + json.dumps(fields, ensure_ascii=True), flush=True)
+        return nullcontext(), report
+
+    high_level.create_progress_handler = create_progress_handler
+
+
+def isolate_model_settings(engine_args):
+    """Let only this job select translators, including glossary extraction."""
+    if '--config-file' not in engine_args:
+        raise ValueError('缺少任务翻译配置，未调用模型')
+    from pdf2zh_next.config import ConfigManager, TRANSLATION_ENGINE_METADATA
+    task = Path(engine_args[engine_args.index('--config-file') + 1]).resolve()
+    manager = ConfigManager()
+    model_fields = set()
+    for item in TRANSLATION_ENGINE_METADATA:
+        for field in (item.cli_flag_name, item.cli_detail_field_name):
+            if field:
+                model_fields.update((field, 'term_' + field))
+
+    # pdf2zh_next 2.9 merges CLI > environment > task file > global TOML.
+    # Preserve non-model preferences from both lower and higher priority sources.
+    read_file, parse_env = manager._read_toml_file, manager.parse_env_vars
+
+    def preferences(config):
+        return {key: value for key, value in config.items() if key not in model_fields}
+
+    def read(path):
+        values = read_file(path)
+        if Path(path).resolve() == task:
+            if not values or not manager.test_config(values):
+                raise ValueError('任务翻译配置无效，已停止，未使用其他模型')
+            if '--no-auto-extract-glossary' in engine_args:
+                # The engine health-checks a separate translator even with
+                # extraction disabled. Do not construct that unused client.
+                return {key: value for key, value in values.items() if not key.startswith('term_')}
+            return values
+        return preferences(values) if path == manager._default_config_file_path else values
+
+    # ConfigManager is a singleton in this short-lived engine subprocess.
+    manager._read_toml_file = read
+    manager.parse_env_vars = lambda: preferences(parse_env())
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--plan', required=True)
@@ -111,10 +164,12 @@ def main():
     from utils.section_skip import _write_json
     _write_json(Path(plan['coverageReport']), {'status': 'pending', 'runs': []})
     install_filters(plan)
+    install_progress_reporting()
     engine_args = options.engine_args
     if engine_args and engine_args[0] == '--':
         engine_args = engine_args[1:]
     sys.argv = ['pdf2zh_next', *engine_args]
+    isolate_model_settings(engine_args)
     from pdf2zh_next.main import cli
     try:
         cli()

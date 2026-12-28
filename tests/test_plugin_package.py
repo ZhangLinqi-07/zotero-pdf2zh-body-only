@@ -46,8 +46,25 @@ function shutdown(data, reason) {
 }
 ''')
             archive.writestr('prefs.js', 'pref("server", "http://localhost:8890");')
+            archive.writestr('content/scripts/pdf2zh.js', """  var PDF2zhHelperFactory = class {
+    static async sendRequest(fileData, config2, endpoint) {
+      return this.retryOperation(async () => {
+        let llmApiConfig;
+        const requestBody = {
+          fileName: fileData.fileName,
+        };
+        return result;
+      });
+    }
+    static parseServerPayload() {}
+    static showFailure(error) {
+        ztoolkit.getGlobal("alert")(
+          getString("operation-error-single-file", {})
+        );
+    }
+  };""")
         (self.root / 'downloads.json').write_text(json.dumps({'plugin': {'sha256': hashlib.sha256(self.upstream.read_bytes()).hexdigest()}}))
-        for name in ('plugin/body_only_bridge.js', 'plugin/reading_note.js', 'plugin/paper_chat.js', 'plugin/paper_chat_reader.js',
+        for name in ('plugin/body_only_bridge.js', 'plugin/translation_confirmation.js', 'plugin/reading_note.js', 'plugin/paper_chat.js', 'plugin/paper_chat_reader.js',
                      'plugin/paper_chat_view.js', 'plugin/paper_chat.css', 'plugin/backend_update.js', 'plugin/backend_connection.js',
                      'payload/utils/macos_autostart.py',
                      'payload/web/vendor/marked.js', 'payload/web/vendor/purify.js', 'LICENSE', 'NOTICE.md'):
@@ -72,6 +89,9 @@ function shutdown(data, reason) {
         with zipfile.ZipFile(self.public) as archive:
             metadata = json.loads(archive.read('manifest.json'))
             bootstrap = archive.read('bootstrap.js')
+            translator = archive.read('content/scripts/pdf2zh.js')
+            self.assertLess(translator.index(b'await kinboTranslationPlan'), translator.index(b'return this.retryOperation'))
+            self.assertIn(b'apiConfirmation: plan.confirmationId', translator)
             for name in ('kinbo-connection.js', 'kinbo-macos-start.py'):
                 self.assertIn('content/scripts/' + name, archive.namelist())
             for name in ('reader', 'view', 'styles'):
@@ -130,6 +150,18 @@ function shutdown(data, reason) {
         self.assertLessEqual(tuple(map(int, update['version'].split('.'))), tuple(map(int, build_plugin.PLUGIN_VERSION.split('.'))))
         self.assertEqual(update['applications']['zotero']['strict_max_version'], build_plugin.MAX_ZOTERO_VERSION)
         self.assertRegex(update['update_hash'], r'^sha256:[a-f0-9]{64}$')
+
+    @unittest.skipUnless(shutil.which('node'), 'Requires Node.js')
+    def test_real_packaged_translation_confirms_before_sending_pdf_or_key(self):
+        source = ROOT / '.downloads' / json.loads((ROOT / 'downloads.json').read_text())['plugin']['name']
+        if not source.is_file():
+            self.skipTest('Requires the pinned upstream XPI')
+        build_plugin.build(source, self.public, development=True)
+        with zipfile.ZipFile(self.public) as archive:
+            script = archive.read('content/scripts/pdf2zh.js')
+        result = subprocess.run(['node', str(ROOT / 'tests/translation_confirmation_fixture.js')],
+                                input=script, capture_output=True, timeout=15)
+        self.assertEqual(result.returncode, 0, result.stderr.decode('utf-8', errors='replace'))
 
 
 if __name__ == '__main__':

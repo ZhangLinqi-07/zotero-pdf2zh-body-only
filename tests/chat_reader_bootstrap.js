@@ -86,6 +86,10 @@ function startup() {
       let sessionPages = null, lastMessage = null;
       const session = { id: '1'.repeat(32), busy: false, messages: [{ role: 'assistant', content: 'Synthetic retained history.' }] };
       const facade = Object.create(Zotero);
+      facade.getMainWindow = () => ({ confirm: message => {
+        report.nativeAPIConfirmation = message.includes('synthetic-model');
+        return report.nativeAPIConfirmation;
+      } });
       facade.HTTP = { request: async (method, url, settings) => {
         check(url.startsWith('http://127.0.0.1:19731/api/paper-chat/'), 'Unexpected test request ' + url);
         report.mockSessionRequests++;
@@ -95,6 +99,8 @@ function startup() {
         else if (url.endsWith('/sessions') && method === 'POST') {
           sessionPages = JSON.parse(settings.body).pages;
           body = { status: 'success', session: { ...session, messages: [...session.messages] } };
+        } else if (url.endsWith('/preview') && method === 'POST') {
+          body = { status: 'success', backend: 'api', confirmationId: 'native-chat-preview', message: 'API · synthetic-model' };
         } else if (url.endsWith('/messages') && method === 'POST') {
           lastMessage = JSON.parse(settings.body); session.messages.push({ role: 'user', content: lastMessage.question }); session.busy = true;
           body = { status: 'success', session: { ...session, messages: [...session.messages] } };
@@ -138,7 +144,7 @@ function startup() {
       check(readingMenu, 'The library deep-reading entry is missing');
       check(!mainWindow.document.getElementById('pdf2zh-body-only-chat') && !mainWindow.document.getElementById('pdf2zh-body-only-stop-reading'), 'Redundant context menu actions remain');
       const readingPopup = readingMenu.parentNode;
-      for (const id of ['pdf2zh-body-only-model', 'kinbo-backend-update']) {
+      for (const id of ['kinbo-dashboard', 'pdf2zh-body-only-model', 'kinbo-backend-update']) {
         const menu = mainWindow.document.getElementById(id);
         check(menu?.parentNode?.id === 'menu_ToolsPopup', 'Management action was not preserved in Tools: ' + id);
         check(menu.getAttribute('image')?.endsWith('.svg'), 'Management menu icon is missing: ' + id);
@@ -230,7 +236,8 @@ function startup() {
       report.nativeCompactLayout = true;
       at('native-selection-send-and-cancel');
       panel.question.value = 'Explain this selected sentence'; panel.send.click();
-      await waitFor(() => panel.busy, 'Native question did not start the mock generation');
+      await waitFor(() => panel.busy && lastMessage, 'Native question did not start the mock generation');
+      check(report.nativeAPIConfirmation && lastMessage.apiConfirmation === 'native-chat-preview', 'Missing API confirmation');
       check(lastMessage?.selection?.text === quote && lastMessage.selection.page === 2, 'Native selection protocol changed');
       check(panel.cancel.hidden === false && panel.send.hidden, 'Generating state did not expose Stop');
       panel.cancel.click(); await waitFor(() => !panel.busy, 'Native cancellation failed');

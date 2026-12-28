@@ -114,11 +114,23 @@ var KinboPaperChat = (() => {
     try {
       save('codexModel', panel.mode.value === 'codex' ? panel.model.value.trim() : pref('codexModel'));
       save('effort', panel.effort.value); save('prompt', panel.customPrompt.value); save('webSearch', panel.network.checked);
-      const result = await request('/sessions/' + panel.session.id + '/messages', {
-        question, selection: panel.selection, mode: panel.mode.value, provider: panel.provider.value || undefined,
+      const path = '/sessions/' + panel.session.id;
+      const message = {
+        question, selection: panel.selection, mode: panel.mode.value, provider: panel.mode.value === 'api' ? panel.provider.value : undefined,
         model: panel.model.value.trim() || undefined, effort: panel.effort.value || undefined,
         webSearch: panel.mode.value === 'codex' && panel.network.checked, customPrompt: panel.customPrompt.value,
-      });
+      };
+      if (message.mode === 'api') {
+        const plan = await request(path + '/preview', message);
+        if (panel.closed) return;
+        if (plan.backend !== 'api' || !plan.confirmationId || !plan.message) throw fail('未能核对对话 API，请检查 Kinbo 后台版本');
+        if (!Zotero.getMainWindow().confirm(plan.message)) {
+          setBusy(panel, false); panel.status.textContent = '已取消发送，未调用 API'; panel.question.focus();
+          return;
+        }
+        message.apiConfirmation = plan.confirmationId;
+      }
+      const result = await request(path + '/messages', message);
       if (panel.closed) return;
       panel.question.value = ''; selection(panel, null); renderSession(panel, result.session);
     } catch (error) { if (!panel.closed) { setBusy(panel, false); panel.status.textContent = safeError(error); } }
@@ -215,7 +227,7 @@ var KinboPaperChat = (() => {
       if (panel.closed) return panel;
       const profiles = result.profiles || [];
       selectOptions(panel.provider, profiles.map(profile => [profile.id, profile.label + ' · ' + profile.model]), result.active);
-      if (!profiles.length && result.codex?.available) panel.mode.value = 'codex';
+      if (!profiles.length && result.codex?.available && !pref('mode')) panel.mode.value = 'codex';
       await updateMode(panel);
       if (panel.closed) return panel;
       const pages = await extractPages(panel.reader, (page, count) => { panel.status.textContent = '正在读取完整论文 ' + page + ' / ' + count + ' 页'; });

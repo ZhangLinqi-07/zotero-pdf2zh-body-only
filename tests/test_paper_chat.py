@@ -79,7 +79,8 @@ class PaperChatTests(unittest.TestCase):
         def answer(prompt, **kwargs):
             captured.append(prompt)
             kwargs['on_delta']('partial', 'public summary')
-            return {'text': 'Answer [第 2 页](kinbo://page/2)', 'reasoning': 'public summary', 'sources': []}
+            return {'text': 'Answer [第 2 页](kinbo://page/2)', 'reasoning': 'public summary', 'sources': [],
+                    'model': 'resolved-by-codex'}
         with patch.object(self.manager.codex, 'answer', side_effect=answer):
             response = self.client.post('/api/paper-chat/sessions/' + session['id'] + '/messages', json={
                 'mode': 'codex', 'question': 'Question one', 'selection': {'page': 2, 'text': 'LAST source'}, 'customPrompt': 'Be precise'})
@@ -93,6 +94,7 @@ class PaperChatTests(unittest.TestCase):
         self.assertIn('Question one', captured[1])
         self.assertIn('kinbo://page/2', captured[1])
         self.assertFalse(finished['messages'][-1]['incomplete'])
+        self.assertEqual(finished['messages'][-1]['model'], 'resolved-by-codex')
         self.assertNotIn(self.key, json.dumps(finished))
 
     def test_failed_request_preserves_partial_and_restart_history(self):
@@ -147,6 +149,20 @@ class PaperChatTests(unittest.TestCase):
         self.assertEqual(self.client.get(route, headers={'Origin': 'http://localhost:9999'}).status_code, 403)
         self.assertEqual(self.client.post('/api/paper-chat/sessions', data={'question': 'csrf'}).status_code, 415)
 
+    def test_api_cannot_bill_or_change_history_without_confirmation_for_this_question(self):
+        session = self.document()
+        route = '/api/paper-chat/sessions/' + session['id']
+        data = {'mode': 'api', 'question': 'Question'}
+        with patch.object(paper_chat, 'api_answer') as answer:
+            self.assertEqual(self.client.post(route + '/messages', json=data).status_code, 400)
+            plan = self.client.post(route + '/preview', json=data).json
+            self.assertIn('test-model', plan['message'])
+            self.assertNotIn(self.key, str(plan))
+            changed = {**data, 'question': 'Other', 'apiConfirmation': plan['confirmationId']}
+            self.assertEqual(self.client.post(route + '/messages', json=changed).status_code, 400)
+            self.assertEqual(self.manager.get(session['id'])['messages'], [])
+            answer.assert_not_called()
+
     def test_api_uses_shared_key_and_keeps_complete_source_during_continuation(self):
         requests = []
         responses = [
@@ -159,7 +175,10 @@ class PaperChatTests(unittest.TestCase):
                 return io.StringIO(json.dumps(responses.pop(0)))
         session = self.document()
         with patch.object(paper_chat.urllib.request, 'build_opener', return_value=Opener()):
-            self.client.post('/api/paper-chat/sessions/' + session['id'] + '/messages', json={'mode': 'api', 'question': 'Question'})
+            route = '/api/paper-chat/sessions/' + session['id']
+            data = {'mode': 'api', 'question': 'Question'}
+            preview = self.client.post(route + '/preview', json=data).json
+            self.client.post(route + '/messages', json={**data, 'apiConfirmation': preview['confirmationId']})
             result = self.wait(session['id'])
         self.assertEqual(len(requests), 2)
         for request in requests:
@@ -171,6 +190,25 @@ class PaperChatTests(unittest.TestCase):
             self.assertNotIn('reasoning_effort', body)
         self.assertEqual(result['messages'][-1]['content'], 'first answer final tail')
         self.assertEqual(result['messages'][-1]['usage']['prompt_tokens'], 8)
+        self.assertTrue(result['messages'][-1]['usageComplete'])
+
+    def test_missing_continuation_usage_is_not_reported_as_a_full_answer(self):
+        session = self.document()
+        replies = [
+            {'choices': [{'message': {'content': 'first'}, 'finish_reason': 'length'}]},
+            {'choices': [{'message': {'content': ' tail'}, 'finish_reason': 'stop'}],
+             'usage': {'prompt_tokens': 5, 'completion_tokens': 4}},
+        ]
+        with patch.object(paper_chat.urllib.request, 'build_opener') as opener:
+            opener.return_value.open.side_effect = [io.StringIO(json.dumps(value)) for value in replies]
+            route = '/api/paper-chat/sessions/' + session['id']
+            data = {'mode': 'api', 'question': 'Question'}
+            plan = self.client.post(route + '/preview', json=data).json
+            self.client.post(route + '/messages', json={**data, 'apiConfirmation': plan['confirmationId']})
+            answer = self.wait(session['id'])['messages'][-1]
+        self.assertEqual(answer['content'], 'first tail')
+        self.assertEqual(answer['usage'], replies[-1]['usage'])
+        self.assertFalse(answer['usageComplete'])
 
 
 if __name__ == '__main__':

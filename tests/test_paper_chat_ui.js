@@ -34,7 +34,7 @@ function fixture({ existingReader = false, lateToolbar = false, ensureBackend } 
   const windowListeners = new Map(), mediaListeners = new Set(), observers = new Map();
   const media = { matches: false, addEventListener: (_, fn) => mediaListeners.add(fn), removeEventListener: (_, fn) => mediaListeners.delete(fn) };
   const mutations = new Set();
-  const win = { JSON, matchMedia: () => media,
+  const win = { JSON, matchMedia: () => media, confirm: text => { calls.push({ confirmation: text }); return true; },
     MutationObserver: class { constructor(fn) { this.fn = fn; } observe() { mutations.add(this); } disconnect() { mutations.delete(this); } },
     setTimeout(fn) { timers.set(++timerID, fn); return timerID; }, clearTimeout(id) { timers.delete(id); },
     addEventListener(name, fn) { if (!windowListeners.has(name)) windowListeners.set(name, new Set()); windowListeners.get(name).add(fn); },
@@ -58,6 +58,7 @@ function fixture({ existingReader = false, lateToolbar = false, ensureBackend } 
   const session = { id: 'a'.repeat(32), messages: [], busy: false };
   const context = vm.createContext({
     Zotero: {
+      getMainWindow: () => win,
       Prefs: { get: name => prefs[name], set: (name, value) => { prefs[name] = value; } },
       Reader: { _readers: existingReader ? [reader] : [], getByTabID: () => reader,
         registerEventListener: (name, listener) => { listeners[name] = listener; }, unregisterEventListener: name => { delete listeners[name]; } },
@@ -67,6 +68,7 @@ function fixture({ existingReader = false, lateToolbar = false, ensureBackend } 
         const data = options.body ? JSON.parse(options.body) : undefined; calls.push({ method, url, data });
         if (url.endsWith('/config')) return { status: 200, response: { status: 'success', active: 'openai', profiles: [{ id: 'openai', label: 'API', model: 'fixture-model' }], codex: { available: true, authenticated: true } } };
         if (url.includes('/models?')) return { status: 200, response: { status: 'success', models: [{ id: 'codex-fixture', isDefault: true, supportedReasoningEfforts: [{ reasoningEffort: 'high' }] }] } };
+        if (url.endsWith('/preview')) return { status: 200, response: { status: 'success', backend: 'api', confirmationId: 'chat-once', message: 'API · fixture-model' } };
         if (url.endsWith('/messages')) { session.messages.push({ role: 'user', content: data.question }); session.busy = true; }
         if (url.endsWith('/cancel')) session.busy = false;
         if (url.endsWith('/clear')) session.messages = [];
@@ -137,8 +139,16 @@ function fixture({ existingReader = false, lateToolbar = false, ensureBackend } 
   const creation = f.calls.find(call => call.url?.endsWith('/sessions'));
   assert.equal(creation.data.pages.length, 2); assert.equal(creation.data.pages[1].text, 'FULL FINAL PAGE');
   assert.equal(panel.selection.text, selected.text); assert.equal(panel.session.id, f.session.id);
+  const confirm = f.win.confirm;
+  f.win.confirm = message => { assert(message.includes('fixture-model')); return false; };
+  panel.question.value = 'Retain my draft'; await panel.send.trigger('click');
+  assert.equal(panel.question.value, 'Retain my draft'); assert.equal(panel.busy, false);
+  assert.equal(panel.selection.text, selected.text);
+  assert.equal(f.calls.filter(call => call.url?.endsWith('/messages')).length, 0);
+  f.win.confirm = confirm;
   panel.question.value = 'Explain the final page'; await panel.send.trigger('click');
   const sent = f.calls.find(call => call.url?.endsWith('/messages'));
+  assert.equal(sent.data.apiConfirmation, 'chat-once');
   assert.equal(sent.data.question, 'Explain the final page'); assert.equal(sent.data.selection.page, 2); assert.equal(sent.data.mode, 'api');
   assert.equal(sent.data.webSearch, false); assert.equal(panel.question.value, ''); assert.equal(panel.busy, true);
   panel.question.value = 'duplicate'; await panel.send.trigger('click');
@@ -148,6 +158,8 @@ function fixture({ existingReader = false, lateToolbar = false, ensureBackend } 
   panel.network.checked = true; panel.effort.value = 'high'; panel.question.value = 'Search context'; await panel.send.trigger('click');
   assert.equal(f.calls.filter(call => call.url?.endsWith('/messages')).at(-1).data.webSearch, true);
   assert.equal(f.calls.filter(call => call.url?.endsWith('/messages')).at(-1).data.effort, 'high');
+  assert.equal(f.calls.filter(call => call.confirmation).length, 1, 'Codex needs no paid API prompt');
+  assert.equal(f.calls.filter(call => call.url?.endsWith('/messages')).at(-1).data.provider, undefined);
   await panel.cancel.trigger('click'); await panel.clear.trigger('click');
   assert.equal(f.calls.filter(call => call.url?.endsWith('/clear')).length, 0, 'Clear must require the inline confirmation');
   assert.equal(panel.clearConfirmation.hidden, false);

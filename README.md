@@ -8,7 +8,11 @@
 
 Kinbo 是一个面向科研阅读的 Zotero 工具。翻译正文、追问一段原文、理解整篇论文，再把阅读结果留在论文条目下，让原文、证据、对话和笔记保持联系。
 
-[下载 Kinbo](https://github.com/ZhangLinqi-07/zotero-pdf2zh-body-only/releases/latest) · [安装与更新](#安装与更新) · [开始使用](#开始使用) · [本版更新](CHANGELOG.md) · [反馈问题](https://github.com/ZhangLinqi-07/zotero-pdf2zh-body-only/issues)
+[首次安装 · ZIP](https://github.com/ZhangLinqi-07/zotero-pdf2zh-body-only/releases/download/v0.4.7/zotero-pdf2zh-body-only-v0.4.7.zip) · [已有后台 · XPI](https://github.com/ZhangLinqi-07/zotero-pdf2zh-body-only/releases/download/v0.4.7/zotero-pdf2zh-body-only-v0.4.7.xpi) · [安装与更新](#安装与更新) · [开始使用](#开始使用) · [版本记录](CHANGELOG.md) · [反馈问题](https://github.com/ZhangLinqi-07/zotero-pdf2zh-body-only/issues)
+
+**已安装 Kinbo？** 在 Zotero 中打开「工具 → 插件 → 齿轮 → 检查更新」。更新后从「工具 → Kinbo 工作台」查看各入口使用的模型、任务进度和 API 记录。
+
+![Kinbo 工作台，展示翻译、深度阅读和论文对话的默认模型及近期任务。图中为模拟数据。](docs/ui/workbench.png)
 
 ## Kinbo 能做什么
 
@@ -32,14 +36,14 @@ Kinbo 是一个面向科研阅读的 Zotero 工具。翻译正文、追问一段
 
 ## 安装与更新
 
-当前正式版本为 **Kinbo 0.4.6**，配套 Zotero 插件 **4.1.7.18**。本轮原生安装与 Reader 验收环境为 Windows、Zotero 10.0.7；安装清单兼容上限为 Zotero 10.0.*，其他版本未逐一完成原生验收。
+当前正式版本为 **Kinbo 0.4.7**，配套 Zotero 插件 **4.1.7.19**。本轮原生安装与阅读器验收使用 Windows 和 Zotero 10.0.11。安装清单兼容上限为 Zotero 10.0.*，其他版本未逐一完成原生验收。
 
 | 你的情况 | 使用入口 |
 | --- | --- |
-| 第一次安装，Windows x64 或 macOS | [完整安装包 ZIP](https://github.com/ZhangLinqi-07/zotero-pdf2zh-body-only/releases/download/v0.4.6/zotero-pdf2zh-body-only-v0.4.6.zip) |
-| 已有 Kinbo 后台，只需安装或覆盖插件 | [Zotero 插件 XPI](https://github.com/ZhangLinqi-07/zotero-pdf2zh-body-only/releases/download/v0.4.6/zotero-pdf2zh-body-only-v0.4.6.xpi) |
+| 第一次安装，Windows x64 或 macOS | [完整安装包 ZIP](https://github.com/ZhangLinqi-07/zotero-pdf2zh-body-only/releases/download/v0.4.7/zotero-pdf2zh-body-only-v0.4.7.zip) |
+| 已有 Kinbo 后台，只需安装或覆盖插件 | [Zotero 插件 XPI](https://github.com/ZhangLinqi-07/zotero-pdf2zh-body-only/releases/download/v0.4.7/zotero-pdf2zh-body-only-v0.4.7.xpi) |
 | 已安装可自动更新的 Kinbo | Zotero「工具 → 插件 → 齿轮 → 检查更新」 |
-| 版本说明与下载校验 | [Release](https://github.com/ZhangLinqi-07/zotero-pdf2zh-body-only/releases/tag/v0.4.6)、SHA256SUMS.txt |
+| 版本说明与下载校验 | [发布说明](https://github.com/ZhangLinqi-07/zotero-pdf2zh-body-only/releases/tag/v0.4.7) · [SHA256SUMS.txt](https://github.com/ZhangLinqi-07/zotero-pdf2zh-body-only/releases/download/v0.4.7/SHA256SUMS.txt) |
 
 ### Windows 首次安装
 
@@ -51,7 +55,7 @@ Kinbo 是一个面向科研阅读的 Zotero 工具。翻译正文、追问一段
 
 翻译设置页当前仍沿用 PDF2zh 名称，是兼容现有配置的入口。安装器下载所需组件，首次翻译还可能下载字体与文档分析模型；请保留安装目录，安装或翻译过程中不要移动它。
 
-Windows 本机后台首次启动会为当前用户配置静默登录启动。需要手动启动时，运行 app/start-body-only.cmd。浏览器打开后台地址，可使用完整 Web 控制页；本版保留它原有的设计与功能。
+Windows 本机后台首次启动会为当前用户配置静默登录启动。需要手动启动时，运行 app/start-body-only.cmd。浏览器打开后台地址即可使用 Web 控制页。
 
 若 Python 包下载较慢，可在解压目录使用镜像：
 
@@ -61,9 +65,11 @@ install-windows.cmd --index-url https://mirrors.ustc.edu.cn/pypi/simple
 
 ### 已有用户更新
 
-后台 **0.4.1 及更新版本**可以通过 Zotero 检查插件更新获得正式 XPI。插件携带配套后台源码包，会在翻译、阅读和对话任务空闲后校验、备份、同步及重启；启动检查失败时恢复旧版源码。API 配置、论文、译文、阅读历史、Zotero 笔记和 Python 环境保留。
+1. 保持原本机后台在线，在 Zotero「工具 → 插件 → 齿轮 → 检查更新」安装 **4.1.7.19**。如未检测到新版，下载上方 XPI，通过「从文件安装插件」覆盖安装。无需卸载旧插件。
+2. 本机受管理的 **0.4.1 及更新版本**后台会在翻译、阅读和对话任务空闲后校验、备份并同步到 **0.4.7**。启动检查失败时恢复旧版源码。API 配置、论文、译文、阅读历史、Zotero 笔记和 Python 环境保留。
+3. 打开「工具 → Kinbo 工作台 → 服务与帮助」核对两个版本。若后台尚未同步，可打开「工具 → Kinbo 后台更新状态与重试」。旧网页需刷新一次。
 
-打开论文对话、深度阅读或模型设置时，会先检查后台连接。Windows 尝试唤醒已有的 Kinbo 计划任务；macOS 自动唤醒已关联后台，首次无法找到原安装位置时可在 Zotero 中选择包含 server.py 的原后台文件夹，关联后配置登录自动启动。端口沿用当前设置，不需要输入启动命令或重新填写 API。远程 / HTTPS 后台、未安装后台、修改过的受管理源码或依赖范围不匹配时，会提示相应处理方式。
+打开工作台、论文对话、深度阅读或模型设置时，会先检查后台连接。Windows 通常唤醒已有的 Kinbo 计划任务。如果当前账户没有注册计划任务的权限，已关联本机目录的插件可在打开 Zotero 时直接启动后台。插件会核对启动器、服务入口和 Python 路径，沿用为该端口安装的独立环境。macOS 自动唤醒已关联后台，首次无法找到原安装位置时可在 Zotero 中选择包含 server.py 的原后台文件夹，关联后配置登录自动启动。端口沿用当前设置，不需要输入启动命令或重新填写 API。远程或 HTTPS 后台由服务器管理员启动。
 
 后台 **0.3.x / 0.4.0pre1** 需要先完成一次迁移：下载本版 ZIP，等待活动任务结束并停止原后台，使用原服务的 Python 对原目录安装，再运行原启动器。
 
@@ -124,9 +130,19 @@ python install.py --server-dir "原后台目录" --server-python "原服务的Py
 
 阅读模板位于源码的 [payload/prompts/deep_reading_zh.txt](payload/prompts/deep_reading_zh.txt)。模型和接口需要支持所选输入方式及实际搜索工具；未取得真实搜索证据时会明确失败，不把离线回答标为已联网。
 
+### 工作台
+
+通过 Zotero 的「工具 → Kinbo 工作台」打开本机页面。首页可拖入完整 PDF，先核对模型，再开始深度阅读。翻译、双语对照和自动归档子笔记仍从 Zotero 右键菜单发起。用 Ctrl+K 或 ⌘K 可以搜索论文、模型和功能。
+
+「默认模型」显示下一次任务的设置。连接状态取自本机插件最近 45 秒内的报告。打开「任务记录」查看历史任务的实际来源，按后端筛选 API、Codex、免费翻译或本地处理。点击记录可核对检索、术语提取、续写及下载文件。阅读时「本次使用」的检索选择只用于本次提交，默认值在「模型与用量」中保存。更换兼容 API 地址时需填写新服务的密钥。
+
+工作台显示近期最多 200 条翻译记录、50 次深度阅读及最近会话中的 50 条回答。翻译历史保存在后台进程与当前浏览器。用量只统计已返回完整输入和输出 token 的阅读、检索及对话，不包含 PDF 翻译。任务数可能包括失败与中断，余额和实际计费请以服务商账单为准。
+
 ### 模型与登录
 
-Zotero 工具菜单中的 **Kinbo 模型后端与 Codex 登录**打开本地模型控制页。翻译、深度阅读和论文对话可按各自设置使用模型后端。
+在 Zotero 工具菜单中打开 **Kinbo 模型后端与 Codex 登录**，可以分别设置翻译和深度阅读的默认后端。论文对话在侧栏的「模型与设置」里单独选择。登录 Codex 会保留这三处选择。已经选用 Codex 的任务如果登录失效，会停止并提示重新登录。
+
+**可能消耗 API 额度的任务会先请你确认。** 翻译和双语对照按 PDF 确认，深度阅读按篇确认，论文对话每次发送前确认。确认框会列出本次服务与模型，包括单独配置的术语提取或联网检索 API。一次确认覆盖该任务所需的模型请求和续写，在确认框取消不会调用这些 API。选择 Codex、仅使用内置免费翻译服务或仅做本地裁剪时不会弹出额度确认框。
 
 API 可复用 OpenAI 兼容接口、OpenAI、Gemini、DeepSeek 等已有配置；能翻译文本不代表接口能接收完整 PDF 或执行搜索。Codex 需要本机有可用程序并完成官方登录。Mac 会自动查找系统或用户“应用程序”文件夹内 Codex 桌面版自带的程序，无需另装 CLI；也支持单独安装的 CLI。安装后点“刷新登录与模型”。可用模型和额度由实际账号返回，Kinbo 不另存登录令牌，也不修改用户的 Codex 工程配置。使用现有翻译 API 无需安装或登录 Codex。
 
@@ -144,7 +160,7 @@ Kinbo 不提供公共模型额度。免费翻译服务可用于其支持的翻�
 
 **更新后出现 Kinbo / PDF2zh 两个菜单或旧阅读入口。** 0.4.5 修复了覆盖升级时的旧界面清理。安装新版后完全退出并重新打开 Zotero；正常情况下只显示一个 Kinbo 菜单，阅读区只保留「深度阅读 / 停止阅读」。
 
-**检查更新显示没有新版。** 核对插件当前版本、更新地址和 Release 是否已完成发布。0.4.6 对应插件 4.1.7.18；仅拉取仓库源码不会替换已安装的 XPI。也可从本版 Release 手动覆盖安装。
+**检查更新显示没有新版。** 先查看 Kinbo 插件版本。如果低于 4.1.7.19，稍后再次检查，或从[本版发布页](https://github.com/ZhangLinqi-07/zotero-pdf2zh-body-only/releases/tag/v0.4.7)下载 XPI 手动覆盖安装。缺少有效更新地址的早期插件需要手动覆盖一次。
 
 **插件已更新，但后台无法连接。** 新版会先尝试自动恢复；Mac 首次可能提示关联原后台文件夹，选择包含 server.py 的目录即可。新安装默认 8891，已有用户可能使用 8892 等端口，需与后台一致。只有 XPI、尚未安装后台的电脑应先运行对应系统的完整安装器；远程服务需由服务器管理员启动。
 
@@ -175,7 +191,9 @@ node tests/test_paper_chat_ui.js
 node tests/test_note_format.js
 node tests/test_reading_bridge.js
 node tests/test_reading_backend_ui.js
+node tests/test_dashboard_activity.js
 node tests/test_backend_update.js
+node tests/test_backend_connection.js
 python tests/integration_backend_update.py
 ```
 

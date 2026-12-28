@@ -13,6 +13,7 @@ from flask import Blueprint, jsonify, request, send_file
 import pymupdf
 
 from utils import shared_api, web_research, page_images
+from utils.api_confirmation import APIConfirmations, profile_identity, profile_line
 from utils.section_skip import _write_json
 
 GROUNDING = """使用中文分级 Markdown 标题与连贯段落，按用户的阅读模板组织笔记。
@@ -50,6 +51,7 @@ class ReadingManager:
         self.folder.mkdir(exist_ok=True)
         self.jobs = {}
         self.lock = threading.Lock()
+        self.confirmations = APIConfirmations()
 
     def path(self, name, suffix):
         if not ID.fullmatch(name or ""):
@@ -151,6 +153,8 @@ class ReadingManager:
         with self.lock:
             if job_id not in self.jobs:
                 self.jobs[job_id] = json.loads(self.path(job_id, '.job.json').read_text(encoding='utf-8'))
+            if fields.get('state') in {'completed', 'cancelled', 'failed', 'partial', 'interrupted'}:
+                self.jobs[job_id].setdefault('finishedAt', datetime.now(timezone.utc).isoformat())
             self.jobs[job_id].update(fields)
             snapshot = dict(self.jobs[job_id])
             _write_json(self.path(job_id, ".job.json"), snapshot)
@@ -187,9 +191,13 @@ class ReadingManager:
             raise ValueError('无效的笔记保存状态')
         return self.snapshot(job_id)
 
-    def start(self, document_id, provider=None):
+    def start(self, document_id, provider=None, *, search_provider=None, preview=False, confirmation=None):
         options = self.options()
-        if provider == 'codex' or (provider is None and options['backend'] == 'codex'):
+        if provider == 'codex' or (not provider and options['backend'] == 'codex'):
+            if preview:
+                return {'backend': 'codex'}
+            if confirmation is not None:
+                raise ValueError('阅读后端已切换到 Codex，请重新发起阅读')
             from utils import codex_reading
             return codex_reading.start(self, document_id, options)
         profile = shared_api.resolve(self.root / 'config', provider)
@@ -198,7 +206,19 @@ class ReadingManager:
         mode = page_images.select_mode(profile, options['documentMode'])
         if page_images.official_deepseek(profile) and protocol == 'gemini':
             raise ValueError('DeepSeek 官方 API 请选择自动、Chat 或 Responses 接口格式')
-        search_profile = web_research.resolve_profile(self.root / 'config', profile, options['searchProvider'])
+        selected = options['searchProvider'] if search_provider is None else search_provider
+        if not isinstance(selected, str) or selected not in {'auto', *shared_api.PROVIDERS}:
+            raise ValueError('请选择自动复用或已有的检索 API')
+        search_profile = web_research.resolve_profile(self.root / 'config', profile, selected)
+        search_line = ('联网检索 · DeepSeek 搜索工具' if web_research.protocol_for(search_profile) == 'deepseek'
+                       else profile_line('联网检索', search_profile))
+        plan = self.confirmations.check(
+            (document_id, options['backend'], options['searchProvider'], selected, protocol, mode,
+             profile_identity(profile), profile_identity(search_profile)),
+            [profile_line('深度阅读', profile), search_line],
+            preview=preview, token=confirmation)
+        if preview:
+            return plan
         job_id = uuid.uuid4().hex
         with self.lock:
             target = document.get('zoteroTarget')
@@ -210,9 +230,10 @@ class ReadingManager:
                         return dict(existing)
             self.jobs[job_id] = {'id': job_id, 'documentId': document_id, 'filename': document['filename'],
                                  'state': 'running', 'progress': 0, 'message': '正在准备完整 PDF 阅读',
-                                 'model': profile.model, 'provider': profile.label, 'usage': {}, 'apiCalls': 0,
+                                 'backend': 'api', 'model': profile.model, 'provider': profile.label, 'usage': {}, 'apiCalls': 0,
                                  'inputMode': mode, 'pdfProtocol': protocol, 'continuations': 0,
-                                 'searchRequired': True, 'searchState': 'pending', 'searchApiCalls': 0,
+                                 'searchRequired': True, 'searchService': search_line.partition(' · ')[2],
+                                 'searchState': 'pending', 'searchApiCalls': 0,
                                  'documentSha256': document['sha256'], 'created': datetime.now(timezone.utc).isoformat()}
             if target:
                 self.jobs[job_id].update(zoteroTarget=target, noteState='waiting')
@@ -385,7 +406,7 @@ def merge_continuation(report, fragment):
     return report + join + fragment
 
 
-def register_reading(app, server_root):
+def register_reading(app, server_root, *, account_client=None):
     manager = ReadingManager(server_root)
     routes = Blueprint("deep_reading", __name__)
 
@@ -413,7 +434,7 @@ def register_reading(app, server_root):
         from utils import codex_reading
         options = manager.options()
         profiles = [profile.public() for profile in found]
-        profiles.append(codex_reading.public_profile(manager.root, options['codexModel']))
+        profiles.append(codex_reading.public_profile(manager.root, options['codexModel'], account_client))
         return jsonify(status="success", profiles=profiles, selected='codex' if options['backend'] == 'codex' else active,
                        options=options, inputMode='configurable', documentModes=sorted(page_images.MODES), outputLimit='provider', searchRequired=True)
 
@@ -460,10 +481,17 @@ def register_reading(app, server_root):
     def document(document_id):
         return jsonify(status="success", document=manager.document(document_id))
 
+    @routes.route('/api/reading/preview', methods=['POST'])
+    def preview():
+        data = request.get_json(silent=True) or {}
+        return jsonify(status='success', **manager.start(data.get('documentId'), data.get('provider'),
+                                                        search_provider=data.get('searchProvider'), preview=True))
+
     @routes.route("/api/reading/jobs", methods=["POST"])
     def start():
         data = request.get_json(silent=True) or {}
-        job = manager.start(data.get("documentId"), data.get("provider"))
+        job = manager.start(data.get("documentId"), data.get("provider"),
+                            search_provider=data.get('searchProvider'), confirmation=data.get('apiConfirmation'))
         return jsonify(status="accepted", job=job), 202
 
     @routes.route("/api/reading/jobs/<job_id>")
@@ -486,8 +514,28 @@ def register_reading(app, server_root):
     @routes.route("/api/reading/jobs")
     def history():
         files = sorted(manager.folder.glob("*.job.json"), key=lambda p: p.stat().st_mtime, reverse=True)[:50]
-        result = [manager.snapshot(path.name[:-len('.job.json')]) for path in files]
-        return jsonify(status="success", jobs=[{key: value for key, value in job.items() if key != "markdown"} for job in result])
+        summary = request.args.get('summary') == '1'
+        result = []
+        for path in files:
+            job = manager.snapshot(path.name[:-len('.job.json')])
+            job.pop('markdown', None)
+            if summary:
+                # List refreshes must not resend paper text, search snippets,
+                # full source URLs, client identities or Zotero item keys.
+                job = {key: job[key] for key in (
+                    'id', 'filename', 'state', 'message', 'progress', 'created', 'finishedAt', 'noteState',
+                    'provider', 'model', 'backend', 'inputMode', 'imagePages', 'pdfProtocol', 'searchService', 'searchState',
+                    'apiCalls', 'searchApiCalls', 'continuations', 'usage', 'usageComplete', 'estimatedReadingTokenCny',
+                    'webResearch') if key in job}
+                research = job.get('webResearch')
+                if research:
+                    job['webResearch'] = {key: research.get(key) for key in
+                                          ('protocol', 'provider', 'model', 'usage', 'usageComplete')}
+                    job['webResearch']['sourceCount'] = len(research.get('sources') or [])
+            result.append(job)
+        response = jsonify(status="success", jobs=result)
+        response.headers['Cache-Control'] = 'no-store'
+        return response
 
     @routes.route('/api/reading/zotero/pending')
     def pending_notes():

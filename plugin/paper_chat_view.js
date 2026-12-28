@@ -101,8 +101,8 @@ var KinboChatView = (() => {
     panel.question.focus();
   }
   function modelSummary(panel) {
-    const model = panel.model.value || (panel.mode.value === 'codex' ? 'Codex 默认模型' : '已有翻译 API');
-    panel.settingsSummary.textContent = '模型与设置 · ' + model;
+    const model = panel.model.value || '默认模型';
+    panel.settingsSummary.textContent = '模型与设置 · ' + (panel.mode.value === 'codex' ? 'Codex' : 'API') + ' · ' + model;
   }
   function reasoning(doc, parent, text, label) {
     const details = element(doc, 'details'); details.appendChild(element(doc, 'summary', label));
@@ -126,7 +126,9 @@ var KinboChatView = (() => {
       }
       for (const message of session.messages || []) {
         const article = element(panel.doc, 'article', undefined, 'kinbo-chat-message ' + (message.role === 'user' ? 'kinbo-chat-user' : 'kinbo-chat-assistant'));
-        article.appendChild(element(panel.doc, 'b', message.role === 'user' ? '你' : 'Kinbo', 'kinbo-chat-role'));
+        const via = message.mode === 'codex' ? 'Codex' : message.mode === 'api' ? 'API' : '';
+        const source = via ? ' · ' + via + (message.model ? ' · ' + message.model : '') : '';
+        article.appendChild(element(panel.doc, 'b', message.role === 'user' ? '你' : 'Kinbo' + source, 'kinbo-chat-role'));
         if (message.reasoning) reasoning(panel.doc, article, message.reasoning, '公开推理摘要');
         renderText(panel.doc, article, message.content || message.text || ''); renderSources(panel.doc, article, message.sources);
         if (message.incomplete) article.appendChild(element(panel.doc, 'p', '回答尚未完成，已有内容已保留', 'kinbo-chat-error'));

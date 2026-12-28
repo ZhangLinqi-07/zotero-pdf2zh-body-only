@@ -19,16 +19,17 @@ def client_for(root):
     return CodexClient(root)
 
 
-def public_profile(root, model=''):
-    client = None
+def public_profile(root, model='', account_client=None):
+    client = account_client
     try:
-        client = client_for(root)
+        if client is None:
+            client = client_for(root)
         state = client.status()
     except Exception:
         state = {'available': False, 'authenticated': False,
                  'message': '未找到可用的本机 Codex，请先安装并登录'}
     finally:
-        if client is not None:
+        if client is not None and account_client is None:
             client.close()
     return {'id': 'codex', 'label': 'Codex · ChatGPT 登录', 'model': model or 'Codex 默认模型',
             'endpoint': '', 'source': 'codex', 'configured': bool(state.get('authenticated')),
@@ -99,6 +100,7 @@ def verified_research(result, model):
 def work(manager, job_id, client, document, options):
     from utils.deep_reading import GROUNDING, merge_continuation
     model = options['codexModel'] or None
+    reported_model = model or '默认模型'
     report, streamed, research, calls, search_calls = '', '', None, 0, 0
     usage = {'prompt_tokens': 0, 'completion_tokens': 0, 'total_tokens': 0, 'reasoning_tokens': 0}
     usage_complete, awaiting, last_saved = True, False, 0.0
@@ -115,7 +117,7 @@ def work(manager, job_id, client, document, options):
     def save(state, message, partial=False, current=None):
         content = report if current is None else current
         warning = '**本稿尚未完成，已保留当前全部输出。**\n\n' if partial else ''
-        footer = (f"\n\n---\n\n本次使用 Codex 的 {model or '默认模型'}，完整页面阅读请求 {calls} 次，"
+        footer = (f"\n\n---\n\n本次使用 Codex 的 {reported_model}，完整页面阅读请求 {calls} 次，"
                   f"自动续写 {max(0, calls - 1)} 次，检索请求 {search_calls} 次。")
         if usage_complete:
             footer += f"输入 token {usage['prompt_tokens']}，输出 token {usage['completion_tokens']}。"
@@ -124,7 +126,7 @@ def work(manager, job_id, client, document, options):
         footer += '本次使用当前 ChatGPT 登录的 Codex 权限与额度，实际用量以账号显示为准。'
         markdown = prefix + warning + content + (web_research.markdown_sources(research) if research else '') + footer
         manager.path(job_id, '.md').write_text(markdown, encoding='utf-8')
-        manager.update(job_id, state=state, message=message, markdown=markdown,
+        manager.update(job_id, state=state, message=message, markdown=markdown, model=reported_model,
                        progress=100 if state != 'running' else 80, usage=dict(usage), usageComplete=usage_complete,
                        apiCalls=calls, continuations=max(0, calls - 1), searchApiCalls=search_calls,
                        totalApiCalls=calls + search_calls, estimatedCny=None, estimatedReadingTokenCny=None,
@@ -182,8 +184,9 @@ def work(manager, job_id, client, document, options):
                              '图像按 PDF 物理页顺序提供，从第 1 页到最后一页，无页面省略。\n' + json.dumps(identity, ensure_ascii=False))
             result = client.answer(search_prompt, model=model, web_search=True, images=paths,
                                    cancel=cancel, conversation=conversation)
-            research = verified_research(result, model or 'Codex 默认模型')
-            manager.update(job_id, searchState='verified', webResearch=research, progress=30,
+            reported_model = result.get('model') or reported_model
+            research = verified_research(result, reported_model)
+            manager.update(job_id, searchState='verified', webResearch=research, progress=30, model=reported_model,
                            message=f"已核验 {len(research['sources'])} 个网页来源，正在提交全部页面与完整阅读模板")
             prompt = (GROUNDING + '\n\n' + template + web_research.prompt_context(research)
                       + f"\n全部 {document['pages']} 页图像按 PDF 物理页顺序提供，每次续写均保留全部页面与已有对话。"
@@ -211,6 +214,7 @@ def work(manager, job_id, client, document, options):
                 result = client.answer(prompt, model=model, web_search=True, images=paths, cancel=cancel,
                                        on_delta=checkpoint, conversation=conversation, require_search=False)
                 awaiting = False
+                reported_model = result.get('model') or reported_model
                 fragment = result.get('text') or streamed
                 streamed = fragment
                 tokens = result.get('usage') or {}
@@ -223,7 +227,7 @@ def work(manager, job_id, client, document, options):
                     usage['total_tokens'] = usage['prompt_tokens'] + usage['completion_tokens']
                 if result.get('searchPerformed'):
                     try:
-                        additional = verified_research(result, model or 'Codex 默认模型')
+                        additional = verified_research(result, reported_model)
                     except ValueError:
                         additional = None
                     if additional:

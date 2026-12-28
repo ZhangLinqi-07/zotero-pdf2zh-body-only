@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # Body-only modifications by ZhangLinqi-07, 2026-10-21. See NOTICE.md.
 import os
+import json
 import re
 import select
 import subprocess
@@ -202,6 +203,9 @@ def execute_with_progress(cmd, task_id, args, env_manager):
 
     if sys.platform != "win32":
         _execute_with_pty(final_cmd, final_env, task_id, child_cols, child_rows)
+    elif _windows_visible_console_size() is None:
+        final_env['KINBO_PROGRESS_EVENTS'] = '1'
+        _execute_with_pipe(final_cmd, final_env, task_id)
     else:
         _execute_with_inherit(final_cmd, final_env, task_id, cols)
 
@@ -211,6 +215,20 @@ def _parse_progress(text, task_id):
         return
 
     clean = ANSI_ESCAPE.sub("", text)
+
+    if '[kinbo-progress] ' in clean:
+        try:
+            event = json.loads(clean.split('[kinbo-progress] ', 1)[1])
+            progress = event['overall_progress']
+            if not isinstance(progress, (int, float)) or not 0 <= progress <= 100:
+                return
+            task_manager.update_task(task_id, {
+                'progress': min(99, int(progress)), 'status': 'running',
+                'message': f"{event['stage']} {event['stage_current']}/{event['stage_total']}",
+            })
+        except (ValueError, KeyError, TypeError):
+            pass
+        return
 
     # 【新增调试日志】把每次 PTY 读取到的"大块头"文本极其原貌（包括 \r 和 \n）打出来
     # _debug_progress_log("MAC_PTY_READ", raw_chunk=repr(clean))
@@ -677,6 +695,25 @@ def _guard_windows_console_min_width(stop_event, min_cols):
             pass
 
         stop_event.wait(0.08)
+
+
+def _execute_with_pipe(final_cmd, final_env, task_id):
+    """Capture progress when a Windows login task has no console buffer."""
+    process = subprocess.Popen(
+        final_cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=final_env,
+        text=True, encoding='utf-8', errors='replace', bufsize=1,
+        creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0),
+    )
+    try:
+        for line in process.stdout:
+            sys.stdout.write(line)
+            sys.stdout.flush()
+            _parse_progress(line, task_id)
+    finally:
+        process.stdout.close()
+    return_code = process.wait()
+    if return_code != 0:
+        raise subprocess.CalledProcessError(return_code, final_cmd)
 
 
 def _execute_with_inherit(final_cmd, final_env, task_id, cols):

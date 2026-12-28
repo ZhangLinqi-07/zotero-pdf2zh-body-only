@@ -15,6 +15,7 @@ def main():
     parser.add_argument("--server-dir", default=str(Path(__file__).resolve().parent))
     parser.add_argument("--python", dest="server_python")
     parser.add_argument("--port", type=int, default=8891)
+    parser.add_argument("--zotero-start", action="store_true", help="Use the linked Zotero plugin for startup on Windows")
     args = parser.parse_args()
     if not 1 <= args.port <= 65535:
         parser.error("port must be between 1 and 65535")
@@ -69,6 +70,10 @@ def main():
     env.update(PYTHONIOENCODING="utf-8", PYTHONUTF8="1", PYTHONUNBUFFERED="1")
     env.pop("PYTHONPATH", None)
     env.pop("PYTHONHOME", None)
+    if args.zotero_start:
+        env["KINBO_STARTED_BY_ZOTERO"] = "1"
+    else:
+        env.pop("KINBO_STARTED_BY_ZOTERO", None)
     tools = server.parent / ".tools" / "bin"
     if tools.is_dir():
         env["PATH"] = str(tools) + os.pathsep + env.get("PATH", "")

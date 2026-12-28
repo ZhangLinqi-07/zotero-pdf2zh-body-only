@@ -33,7 +33,7 @@ class FakeRPC:
         if method == 'account/read':
             return {'account': {'type': 'chatgpt', 'email': 'private@example.test', 'planType': 'pro'}}
         if method == 'thread/start':
-            return {'thread': {'id': 't1'}}
+            return {'thread': {'id': 't1'}, 'modelProvider': 'openai'}
         if method == 'turn/start':
             for event in self.script:
                 self.events.put(event)
@@ -68,9 +68,11 @@ class CodexClientTests(unittest.TestCase):
         start = next(params for method, params in rpc.calls if method == 'thread/start')
         turn = next(params for method, params in rpc.calls if method == 'turn/start')
         self.assertEqual(start['sandbox'], 'read-only')
+        self.assertTrue(start['ephemeral'])
         self.assertEqual(start['approvalPolicy'], 'never')
         self.assertEqual(start['environments'], [])
         self.assertFalse(start['allowProviderModelFallback'])
+        self.assertEqual(start['modelProvider'], 'openai')
         self.assertEqual(turn['input'][0]['text'], prompt)
         self.assertEqual([row['path'] for row in turn['input'][1:]], [str(p.resolve()) for p in image_paths])
         self.assertEqual(turn['effort'], 'high')
@@ -79,6 +81,31 @@ class CodexClientTests(unittest.TestCase):
         self.assertEqual(result['usage']['prompt_tokens'], 15)
         self.assertTrue(rpc.closed)
         self.assertIn(('部分', ''), updates)
+
+    def test_automatic_model_comes_from_the_verified_thread_and_survives_continuation(self):
+        rpc = FakeRPC()
+        original = rpc.request
+        start = {'thread': {'id': 't1'}, 'modelProvider': 'openai', 'model': 'resolved-model'}
+        rpc.request = lambda method, params: start if method == 'thread/start' else original(method, params)
+        conversation = {}
+        with patch.object(self.client, '_rpc', return_value=rpc):
+            first = self.client.answer('one', conversation=conversation)
+            second = self.client.answer('two', conversation=conversation)
+        self.assertEqual(first['model'], 'resolved-model')
+        self.assertEqual(second['model'], 'resolved-model')
+        self.client.close_conversation(conversation)
+        self.assertFalse(conversation)
+
+    def test_unverified_or_unexpected_codex_provider_stops_before_sending_content(self):
+        for response in ({'thread': {'id': 't1'}}, {'thread': {'id': 't1'}, 'modelProvider': 'deepseek'},
+                         {'thread': {'id': 't1', 'modelProvider': 'other'}, 'modelProvider': 'openai'}):
+            rpc = FakeRPC()
+            original = rpc.request
+            rpc.request = lambda method, params: response if method == 'thread/start' else original(method, params)
+            with patch.object(self.client, '_rpc', return_value=rpc), self.assertRaisesRegex(CodexError, 'OpenAI'):
+                self.client.answer('private paper')
+            self.assertFalse(any(method == 'turn/start' for method, _ in rpc.calls))
+            self.assertTrue(rpc.closed)
 
     def test_live_conversation_reuses_thread_and_resends_all_images(self):
         rpc, conversation = FakeRPC(), {}
@@ -114,6 +141,37 @@ class CodexClientTests(unittest.TestCase):
         with patch.object(self.client, '_rpc', return_value=FakeRPC()):
             result = self.client.answer('Continue after verified search', web_search=True, require_search=False)
         self.assertFalse(result['searchPerformed'])
+
+    def test_search_enables_tool_host_without_enabling_local_tools(self):
+        for enabled in (False, True):
+            with self.subTest(web_search=enabled):
+                config = safe_config(enabled)
+                self.assertNotIn('disable_response_storage', config)
+                self.assertNotIn('tools', config)
+                self.assertIs(config['features.code_mode'], enabled)
+                self.assertIs(config['features.code_mode_host'], enabled)
+                self.assertEqual(config['web_search'], 'live' if enabled else 'disabled')
+                for feature in ('shell_tool', 'unified_exec', 'apps', 'plugins', 'multi_agent',
+                                'computer_use', 'browser_use', 'view_image', 'image_generation'):
+                    self.assertIs(config['features.' + feature], False)
+                rpc = FakeRPC()
+                with patch.object(self.client, '_rpc', return_value=rpc):
+                    self.client.answer('Read', web_search=enabled, require_search=False)
+                start = next(params for method, params in rpc.calls if method == 'thread/start')
+                self.assertEqual(start['config'], config)
+                self.assertEqual(start['sandbox'], 'read-only')
+                self.assertEqual(start['dynamicTools'], [])
+
+    def test_search_accepts_completed_open_page_event(self):
+        rpc = FakeRPC()
+        rpc.script.insert(0, {'method': 'item/completed', 'params': {'threadId': 't1', 'item': {
+            'id': 'w', 'type': 'webSearch', 'query': '',
+            'action': {'type': 'openPage', 'url': 'https://publisher.example/paper'},
+            'results': None}}})
+        with patch.object(self.client, '_rpc', return_value=rpc):
+            result = self.client.answer('Verify paper', web_search=True)
+        self.assertTrue(result['searchPerformed'])
+        self.assertEqual([row['url'] for row in result['sources']], ['https://publisher.example/paper'])
 
     def test_cancel_before_model_request(self):
         cancel = threading.Event()

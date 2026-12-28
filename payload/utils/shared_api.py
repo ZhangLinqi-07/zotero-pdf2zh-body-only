@@ -101,6 +101,9 @@ def save_compatible(config_folder, endpoint, model, key=None):
     with _WRITE_LOCK:
         data = toml.load(path) if path.exists() else {}
         table = data.setdefault("openaicompatible_detail", {})
+        if not clean(key) and clean(table.get("openai_compatible_api_key")):
+            if checked_endpoint(table.get("openai_compatible_base_url")) != endpoint:
+                raise ValueError("更换 API 地址时，请填写新服务的密钥")
         key = clean(key) or clean(table.get("openai_compatible_api_key"))
         if not key or "\n" in key or "\r" in key:
             raise ValueError("请输入自己的 API 密钥")

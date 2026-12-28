@@ -63,18 +63,43 @@ var BodyOnlyBridge = (() => {
     if (!Zotero.Libraries.get(parent.libraryID)?.editable) throw new SafeReadingError('论文所在资料库不可编辑，无法保存子笔记');
     return { item, parent, path };
   }
-  async function syncAPI(base) {
+  function activeProfiles() {
     let profiles = [];
     try { profiles = JSON.parse(preference('llmApis') || '[]'); } catch (_) { /* The reading page can configure an API. */ }
+    return Array.isArray(profiles) ? profiles.filter(p => p?.activate) : [];
+  }
+  function readingProfile(profiles) {
     const service = preference('next_service');
-    profiles = profiles.filter(p => p.activate && p.apiKey && p.model && supported.has(p.service));
-    profiles.sort((a, b) => Number(b.service === service) - Number(a.service === service));
-    if (!profiles.length) return null;
-    const profile = profiles[0];
+    const eligible = profiles.filter(p => p.apiKey && p.model && supported.has(p.service));
+    return eligible.find(p => p.service === service) || eligible[0];
+  }
+  async function syncAPI(base) {
+    const profile = readingProfile(activeProfiles());
+    if (!profile) return null;
     const response = await post(base + '/api/reading/sync-translation-api', {
       service: profile.service, model: profile.model, apiKey: profile.apiKey, apiUrl: profile.apiUrl || '',
     });
     return response.profile.id;
+  }
+  let lastState = '', lastSeen = 0;
+  async function reportClient(base) {
+    // No tokens, API URLs, paper metadata, account details or generation calls.
+    if (typeof BodyOnlyVersion !== 'string' || !/^http:\/\/(?:127\.0\.0\.1|localhost|\[::1\])(?::\d+)?$/i.test(base)) return;
+    const engine = preference('engine'), service = preference(engine === 'pdf2zh' ? 'service' : 'next_service');
+    const profiles = activeProfiles(), reader = readingProfile(profiles);
+    const chatMode = preference('paperChat.mode') || 'auto';
+    const body = JSON.stringify({
+      version: BodyOnlyVersion, engine, service,
+      model: supported.has(service) ? profiles.find(p => p.service === service)?.model : undefined,
+      readingService: reader?.service, readingModel: reader?.model,
+      chatMode, chatModel: chatMode === 'codex' ? preference('paperChat.codexModel') : undefined,
+    });
+    if (body === lastState && Date.now() - lastSeen < 15000) return;
+    await Zotero.HTTP.request('POST', base + '/api/dashboard/client', {
+      body, headers: { 'Content-Type': 'application/json', 'X-Kinbo-Client': 'zotero' },
+      responseType: 'json', timeout: 3000, successCodes: [200, 404],
+    });
+    lastState = body; lastSeen = Date.now();
   }
   async function openReading(win) {
     let view, preparingKey, acquired = false;
@@ -88,9 +113,11 @@ var BodyOnlyBridge = (() => {
       if (preparing.has(preparingKey)) return;
       preparing.add(preparingKey);
       acquired = true;
-      view = progressWindow('正在准备论文并读取已有翻译 API');
-      const settings = await Zotero.HTTP.request('GET', base + '/api/reading/config', { responseType: 'json', timeout: 10000 });
-      const provider = settings.response?.options?.backend === 'codex' ? 'codex' : await syncAPI(base);
+      view = progressWindow('正在准备论文并核对阅读后端');
+      const settings = await Zotero.HTTP.request('GET', base + '/api/reading/config', { responseType: 'json', timeout: 45000 });
+      const backend = settings.response?.options?.backend;
+      if (!['api', 'codex'].includes(backend)) throw new SafeReadingError('无法确定阅读后端，请刷新 Kinbo 模型设置后重试');
+      const provider = backend === 'codex' ? 'codex' : await syncAPI(base);
       const io = typeof IOUtils !== 'undefined' ? IOUtils : win.IOUtils;
       let binary;
       if (io?.read) {
@@ -107,11 +134,21 @@ var BodyOnlyBridge = (() => {
       const filename = path.replace(/\\/g, '/').split('/').pop();
       const result = await post(base + '/api/reading/documents', { fileName: filename, fileContent: win.btoa(binary),
         zoteroTarget: { clientID: clientID(), libraryID: parent.libraryID, parentKey: parent.key, attachmentKey: item.key, title: parent.getField('title') } });
-      const started = await post(base + '/api/reading/jobs', { documentId: result.document.id, provider: provider || undefined });
+      const job = { documentId: result.document.id, provider: provider || undefined };
+      if (backend === 'api') {
+        const plan = await post(base + '/api/reading/preview', job);
+        if (plan.backend !== 'api' || !plan.confirmationId || !plan.message) throw new SafeReadingError('未能核对阅读与检索 API，请刷新模型设置并检查后台版本');
+        if (!win.confirm(plan.message)) {
+          view.progress.setText('已取消阅读，未调用 API'); view.popup.startCloseTimer(2500);
+          return;
+        }
+        job.apiConfirmation = plan.confirmationId;
+      }
+      const started = await post(base + '/api/reading/jobs', job);
       const prior = readingWindows.get(started.job.id);
       if (prior) prior.popup.close();
       readingWindows.set(started.job.id, view);
-      view.progress.setText('已开始深度阅读，完成后会自动保存为论文子笔记');
+      view.progress.setText(`正在使用 ${started.job.provider || backend} · ${started.job.model || '默认模型'} 深度阅读，完成后会自动保存为论文子笔记`);
       view.progress.setProgress(started.job.progress || 0);
     } catch (error) {
       // Never display an HTTP exception that may contain the API request body.
@@ -158,6 +195,7 @@ var BodyOnlyBridge = (() => {
     syncing = true;
     try {
       const base = baseURL(), identity = clientID();
+      reportClient(base).catch(() => {}); // Note delivery works with older backends too.
       const response = await Zotero.HTTP.request('GET', base + '/api/reading/zotero/pending?clientID=' + identity, { responseType: 'json', timeout: 10000 });
       for (const job of response.response?.jobs || []) {
         if (!active) break;
@@ -252,7 +290,7 @@ var BodyOnlyBridge = (() => {
     const popup = menu?.querySelector('menupopup');
     if (popup) {
       for (const id of ['pdf2zh-body-only-compare', 'pdf2zh-body-only-reading', 'pdf2zh-body-only-stop-reading',
-        'pdf2zh-body-only-chat', 'pdf2zh-body-only-model', 'kinbo-backend-update', 'kinbo-paper-chat-tools']) {
+        'pdf2zh-body-only-chat', 'pdf2zh-body-only-model', 'kinbo-dashboard', 'kinbo-backend-update', 'kinbo-paper-chat-tools']) {
         for (const stale of win.document.querySelectorAll('[id="' + id + '"]')) stale.remove();
       }
       while (popup.lastElementChild?.localName === 'menuseparator') popup.lastElementChild.remove();
@@ -276,12 +314,16 @@ var BodyOnlyBridge = (() => {
       entry.disposers.push(() => popup.removeEventListener('popupshowing', onShowing));
       const toolsPopup = win.document.getElementById('menu_ToolsPopup');
       if (toolsPopup) {
+        const dashboard = win.document.createXULElement('menuitem'); dashboard.id = 'kinbo-dashboard';
+        dashboard.setAttribute('label', 'Kinbo 工作台'); menuIcon(dashboard, 'mark');
+        command(dashboard, async () => { if (await connection?.ensure(win)) Zotero.launchURL(baseURL() + '/#home'); });
+        toolsPopup.appendChild(dashboard); nodes.push(dashboard);
         const toolsChat = win.document.createXULElement('menuitem'); toolsChat.id = 'kinbo-paper-chat-tools';
         toolsChat.setAttribute('label', 'Kinbo 论文对话边栏');
         menuIcon(toolsChat, 'chat'); command(toolsChat, () => openChat(win)); toolsPopup.appendChild(toolsChat); nodes.push(toolsChat);
         const model = win.document.createXULElement('menuitem'); model.id = 'pdf2zh-body-only-model';
         model.setAttribute('label', 'Kinbo 模型后端与 Codex 登录'); menuIcon(model, 'settings');
-        command(model, async () => { if (await connection?.ensure(win)) Zotero.launchURL(baseURL() + '/#reading'); });
+        command(model, async () => { if (await connection?.ensure(win)) Zotero.launchURL(baseURL() + '/#models'); });
         toolsPopup.appendChild(model); nodes.push(model);
         const update = win.document.createXULElement('menuitem'); update.id = 'kinbo-backend-update';
         update.setAttribute('label', 'Kinbo 后台更新状态与重试'); menuIcon(update, 'refresh');

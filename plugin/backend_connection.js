@@ -67,6 +67,33 @@ var KinboBackendConnection = (() => {
     Zotero.Prefs.set(prefix + 'bodyOnlyBackendDir_' + port, root, true);
     return true;
   }
+  async function wakeWindows(root, port, win, token) {
+    // Only a local, explicitly linked installation may be started without Task Scheduler.
+    // Never use a path supplied by the HTTP service or execute an arbitrary configured interpreter.
+    if (typeof root !== 'string' || !/^[A-Za-z]:\\/.test(root) || /[\\\/]\.\.?([\\\/]|$)/.test(root)) return false;
+    const stateFile = child(root, '.body-only-installed.json');
+    if (!existing(stateFile)) return false;
+    const state = JSON.parse(await Zotero.File.getContentsAsync(stateFile));
+    const files = new Map((state.files || []).map(entry => [entry.path, entry.after_sha256]));
+    const launcher = child(root, 'run_body_only.py');
+    let settings;
+    for (const name of ['run_body_only.py', 'server.py', '.body-only-launch.json']) {
+      const path = child(root, name);
+      if (!existing(path) || !files.has(name)) return false;
+      const text = (await Zotero.File.getContentsAsync(path)).replace(/^\uFEFF/, '').replace(/\r\n/g, '\n');
+      const bytes = new win.TextEncoder().encode(text);
+      const sum = await win.crypto.subtle.digest('SHA-256', bytes);
+      if (Array.from(new Uint8Array(sum), v => v.toString(16).padStart(2, '0')).join('') !== files.get(name)) return false;
+      if (name === '.body-only-launch.json') settings = JSON.parse(text);
+    }
+    const envs = [child(file(root).parent.path, '.server-venv'), child(root, '.server-venv'), child(root, '.venv')];
+    const env = envs.find(dir => child(dir, 'Scripts', 'python.exe').toLowerCase() === settings.server_python?.toLowerCase());
+    if (!env || !existing(child(env, 'Scripts', 'pythonw.exe')) || !existing(child(env, 'Scripts', 'python.exe'))) return false;
+    if (!active || token !== revision || !endpoint().local || endpoint().port !== port) return false;
+    run(child(env, 'Scripts', 'pythonw.exe'), ['-I', launcher, '--server-dir', root, '--port', String(port),
+      '--python', child(env, 'Scripts', 'python.exe'), '--zotero-start']);
+    return true;
+  }
   async function wake(win, interactive, token) {
     if (await connected()) return active && token === revision;
     if (!active || token !== revision) return false;
@@ -94,7 +121,12 @@ var KinboBackendConnection = (() => {
       if (!active || token !== revision) return false;
       if (root) launched = await wakeMac(root, port);
     } else if (Zotero.isWin) {
-      run(child(directory('SysD'), 'schtasks.exe'), ['/Run', '/TN', 'Kinbo Backend (' + port + ')']); launched = true;
+      const root = Zotero.Prefs.get(prefix + 'bodyOnlyBackendDir_' + port, true);
+      if (root) launched = await wakeWindows(root, port, win, token);
+      else {
+        run(child(directory('SysD'), 'schtasks.exe'), ['/Run', '/TN', 'Kinbo Backend (' + port + ')']);
+        launched = true;
+      }
     }
     for (let attempt = 0; launched && active && token === revision && attempt < 20; attempt++) {
       await pause(win);
@@ -114,7 +146,7 @@ var KinboBackendConnection = (() => {
       ? 'Kinbo 未能连接到设置中的后台。请确认该服务器可访问；远程或 HTTPS 后台由服务器管理员启动。服务器地址保留不变。'
       : Zotero.isMac
       ? 'Kinbo 后台尚未就绪。请确认所选目录包含原后台及 Python 环境，并在系统登录项中允许 Kinbo 后台运行。服务器地址保留不变。'
-      : 'Kinbo 后台尚未就绪。请使用完整安装包配置后台自动启动，并确认后台端口与 Zotero 设置一致。服务器地址保留不变。');
+      : 'Kinbo 后台尚未就绪。请核对已关联的后台目录、安装文件和服务端口，或使用完整安装包修复。服务器地址保留不变。');
     return result && active && token === revision;
   }
   return { ensure,

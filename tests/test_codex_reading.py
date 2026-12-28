@@ -127,6 +127,33 @@ class CodexReadingTests(unittest.TestCase):
         self.assertEqual(job['model'], 'test-model')
         self.assertTrue(all(call['model'] == 'test-model' for call in self.fake.calls))
 
+    def test_account_connection_is_borrowed_and_model_is_recorded_from_the_thread(self):
+        app = Flask('account-sharing')
+        register_reading(app, self.root, account_client=self.fake)
+        with patch.object(codex_reading, 'client_for', side_effect=AssertionError('duplicate account process')):
+            self.assertTrue(app.test_client().get('/api/reading/config').json['profiles'][-1]['configured'])
+        self.assertFalse(self.fake.closed)
+        self.fake.answers = [search(model='resolved-model'), result('完整阅读正文。\n'+COMPLETE, model='resolved-model')]
+        job = self.launch()
+        self.assertEqual(job['model'], 'resolved-model')
+        self.assertEqual(job['webResearch']['model'], 'resolved-model')
+        self.assertIn('resolved-model', job['markdown'])
+        self.assertTrue(all(call['model'] is None for call in self.fake.calls))
+
+    def test_codex_never_inherits_an_old_deepseek_selection_or_search_profile(self):
+        self.http.post('/api/reading/sync-translation-api', json={
+            'service': 'deepseek', 'model': 'deepseek-flash', 'apiKey': 'private-search-fixture'})
+        self.manager.configure({'backend': 'codex', 'searchProvider': 'deepseek'})
+        data = {'documentId': self.document()['id']}
+        with patch('utils.web_research.research') as search_api, patch('utils.shared_api.read_pdf') as read_api:
+            for provider in ['deepseek', 'openaicompatible']:
+                self.assertEqual(self.http.post('/api/reading/jobs', json={**data, 'provider': provider}).status_code, 400)
+            job = self.http.post('/api/reading/jobs', json={**data, 'provider': ''}).json['job']
+            self.assertEqual(self.wait(job['id'])['backend'], 'codex')
+            self.assertEqual(len(self.fake.calls), 2)
+            search_api.assert_not_called()
+            read_api.assert_not_called()
+
     def test_complete_scan_has_all_images_full_template_real_sources_and_note(self):
         document = self.document(4)
         job = self.launch(document)

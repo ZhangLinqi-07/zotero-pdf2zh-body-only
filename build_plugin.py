@@ -11,10 +11,41 @@ import urllib.parse
 from scripts.build_backend_bundle import build_bytes
 
 ROOT = Path(__file__).resolve().parent
-PLUGIN_VERSION = '4.1.7.18'
-DEVELOPMENT_VERSION = '4.1.7.19pre1'
+PLUGIN_VERSION = '4.1.7.19'
+DEVELOPMENT_VERSION = '4.1.7.20pre1'
 UPDATE_URL = 'https://raw.githubusercontent.com/ZhangLinqi-07/zotero-pdf2zh-body-only/main/updates.json'
 MAX_ZOTERO_VERSION = '10.0.*'
+
+
+def patch_translation(source):
+    """Check the billing route once, outside the upstream network retry loop."""
+    def replace_once(before, after):
+        nonlocal source
+        if source.count(before) != 1:
+            raise ValueError('Unsupported upstream translation entry')
+        source = source.replace(before, after)
+
+    entry = '  var PDF2zhHelperFactory = class {'
+    replace_once(entry, (ROOT / 'plugin/translation_confirmation.js').read_text(encoding='utf-8') + '\n' + entry)
+    replace_once('      return this.retryOperation(async () => {\n        let llmApiConfig;', '      let llmApiConfig;')
+    replace_once('        const requestBody = {\n          fileName: fileData.fileName,', '''      const plan = await kinboTranslationPlan(config2, endpoint, fileData.fileName, llmApiConfig);
+      if (plan.backend === "codex") {
+        // Each file owns its config object. Keep Zotero preferences untouched.
+        config2.service = config2.next_service = "Codex";
+      }
+      if (plan.backend !== "api") {
+        const freeJsonMode = llmApiConfig?.extraData?.siliconflow_free_enable_json_mode;
+        llmApiConfig = plan.backend === "free" && freeJsonMode != null
+          ? { extraData: { siliconflow_free_enable_json_mode: freeJsonMode } } : null;
+      }
+      return this.retryOperation(async () => {
+        const requestBody = {
+          expectedBackend: plan.backend,
+          apiConfirmation: plan.confirmationId,
+          fileName: fileData.fileName,''')
+    replace_once('        ztoolkit.getGlobal("alert")(\n          getString("operation-error-single-file",',
+                 '        if (error?.kinboCancelled) throw error;\n        ztoolkit.getGlobal("alert")(\n          getString("operation-error-single-file",')
+    return source
 
 
 def build(source, destination, server_url=None, development=False):
@@ -55,6 +86,7 @@ def build(source, destination, server_url=None, development=False):
         '    await Zotero.pdf2zh.hooks.onStartup();\n'
         '    if (bodyOnlyLifecycle !== bodyOnlyGeneration) return;\n'
         '    const bridgeContext = { Zotero, Services, Components, ChromeUtils, BodyOnlyRootURI: rootURI, IOUtils: typeof IOUtils !== "undefined" ? IOUtils : Zotero.getMainWindow()?.IOUtils };\n'
+        '    bridgeContext.BodyOnlyVersion = ' + json.dumps(metadata['version']) + ';\n'
         '    Services.scriptloader.loadSubScript(`${rootURI}content/scripts/body-only.js`, bridgeContext);\n'
         '    bodyOnlyBridge = bridgeContext.BodyOnlyBridge;\n    bodyOnlyBridge.start();\n'
         '    }).catch(() => Zotero.logError(new Error("PDF2zh Body Only bridge initialization failed")));')
@@ -76,6 +108,8 @@ def build(source, destination, server_url=None, development=False):
         '    catch (_) { Zotero.logError(new Error("Kinbo bridge cleanup failed")); }\n'
         '    finally { bodyOnlyBridge = null; Zotero.pdf2zh?.hooks.onShutdown(); }')
     files['bootstrap.js'] = ('// Body-only modifications by ZhangLinqi-07, 2026-10-21. SPDX-License-Identifier: AGPL-3.0-only\n' + bootstrap).encode('utf-8')
+    script = 'content/scripts/pdf2zh.js'
+    files[script] = patch_translation(files[script].decode('utf-8')).encode('utf-8')
     files['prefs.js'] = files['prefs.js'].replace(b'http://localhost:8890', b'http://127.0.0.1:8891')
     files['content/scripts/body-only.js'] = (ROOT / 'plugin/body_only_bridge.js').read_bytes()
     files['content/scripts/body-only-note.js'] = (ROOT / 'plugin/reading_note.js').read_bytes()

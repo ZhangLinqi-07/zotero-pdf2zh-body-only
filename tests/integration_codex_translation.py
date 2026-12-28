@@ -57,10 +57,43 @@ class QuietHandler(WSGIRequestHandler):
         pass
 
 
+def check_routing(folder, source, task_config, provider, fake, endpoint):
+    """Exercise both real engine clients without needing PDF layout assets."""
+    home = folder / 'synthetic-home'
+    home.mkdir(exist_ok=True)
+    for key in list(os.environ):
+        if key.upper().startswith('PDF2ZH_'):
+            del os.environ[key]
+    os.environ.update(USERPROFILE=str(home), HOME=str(home), NO_PROXY='127.0.0.1,localhost',
+                      HTTP_PROXY='http://127.0.0.1:9', HTTPS_PROXY='http://127.0.0.1:9',
+                      PDF2ZH_TERM_DEEPSEEK='true',
+                      PDF2ZH_OPENAI_COMPATIBLE_BASE_URL='https://example.invalid/v1')
+    from utils.section_skip_runtime import isolate_model_settings
+    from pdf2zh_next.config import ConfigManager
+    from pdf2zh_next.const import DEFAULT_CONFIG_FILE
+    from pdf2zh_next.translator import get_term_translator, get_translator
+    assert DEFAULT_CONFIG_FILE.is_relative_to(home)
+    DEFAULT_CONFIG_FILE.write_text(toml.dumps({'term_deepseek': True, 'term_deepseek_detail': {
+        'term_deepseek_model': 'deepseek-flash', 'term_deepseek_api_key': 'fixture'}}), encoding='utf-8')
+    sys.argv = ['pdf2zh_next', str(source), '--openaicompatible', '--config-file', str(task_config)]
+    isolate_model_settings(sys.argv)
+    settings = ConfigManager().initialize_config()
+    settings.validate_settings()
+    for engine in [settings.translate_engine_settings, settings.term_extraction_engine_settings]:
+        assert engine.openai_base_url == endpoint and engine.openai_api_key == provider.token
+        assert engine.openai_model == 'fixture-codex'
+    for factory, marker in [(get_translator, 'MAIN_FIXTURE'), (get_term_translator, 'TERM_FIXTURE')]:
+        translator = factory(settings)
+        assert translator.do_llm_translate(marker) == NORMAL
+        assert marker in fake.calls[-1]
+    print(json.dumps({'routing': 'passed', 'mockCodexCalls': len(fake.calls), 'externalModelCalls': 0}))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--server-dir', required=True)
     parser.add_argument('--output-dir')
+    parser.add_argument('--routing-only', action='store_true')
     options = parser.parse_args()
     server_root = Path(options.server_dir).resolve()
     # Only import the existing upstream Config class. Never start or modify the
@@ -95,10 +128,14 @@ def main():
         assert parsed['term_openaicompatible'] is True
         assert parsed['term_openaicompatible_detail']['term_openai_compatible_api_key'] == provider.token
         assert parsed['term_openaicompatible_detail']['term_openai_compatible_base_url'] == config.llm_api['apiUrl']
+        if options.routing_only:
+            check_routing(folder, source, task_config, provider, fake, config.llm_api['apiUrl'])
+            assert api_config.read_bytes() == original
+            return
         save_layout_settings(folder / 'config', {'preserveColumns': True, 'mathMode': 'conservative'})
         executable = Path(sys.executable).with_name('pdf2zh_next.exe' if os.name == 'nt' else 'pdf2zh_next')
         command = [str(executable), str(source), '--openaicompatible', '--config-file', str(task_config),
-            '--output', str(folder), '--lang-in', 'en', '--lang-out', 'zh-CN', '--qps', '1',
+            '--output', str(folder), '--lang-in', 'en', '--lang-out', 'zh-CN', '--qps', str(config.qps),
             '--watermark-output-mode', 'no_watermark', '--skip-scanned-detection', '--no-auto-extract-glossary', '--ignore-cache']
         command, _ = prepare_translation_command(command, source, folder / 'config')
         command = prepare_layout_command(command, folder / 'config', source)
@@ -111,6 +148,12 @@ def main():
         with (folder / 'engine.log').open('w', encoding='utf-8') as log:
             result = subprocess.run(command, env=env, stdout=log, stderr=subprocess.STDOUT, timeout=180)
         assert result.returncode == 0, f'Engine failed; inspect {folder / "engine.log"}'
+        if env.get('KINBO_PROGRESS_EVENTS') == '1':
+            events = [json.loads(line.split('[kinbo-progress] ', 1)[1])
+                      for line in (folder / 'engine.log').read_text(encoding='utf-8').splitlines()
+                      if line.startswith('[kinbo-progress] ')]
+            assert any(0 < event['overall_progress'] < 100 for event in events), 'No actual engine progress'
+            assert any(event['overall_progress'] == 100 for event in events), 'Engine progress never finished'
         audit_path = Path(command[command.index('--plan') + 1]).with_suffix('.coverage.json')
         audit = json.loads(audit_path.read_text(encoding='utf-8'))
         assert audit['status'] == 'passed', audit

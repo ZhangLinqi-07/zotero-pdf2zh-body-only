@@ -43,21 +43,24 @@ class CodexProvider:
             client = CodexClient(root)
         self.client = client
         self.token = secrets.token_urlsafe(32)
-        # The PDF engine may have many workers. Codex turns remain serial.
-        self.turn_lock = threading.Lock()
+        # Bound independent paragraph requests even if the engine has many workers.
+        self.turn_lock = threading.BoundedSemaphore(2)
 
     def translation_request(self, data, local_base):
         chosen = settings(self.root)
-        if chosen['translationBackend'] != 'codex':
+        if chosen['translationBackend'] == 'api':
             return data, False
-        if not self.client.status().get('authenticated'):
+        if chosen['translationBackend'] != 'codex':
+            raise ValueError('请在 Kinbo 模型设置中选择有效的翻译后端')
+        account = self.client.status()
+        if not account.get('authenticated'):
             raise ValueError('请先在 Kinbo 模型设置中登录 Codex，再使用 PDF 翻译')
         result = copy.deepcopy(data)
         result.update(engine='pdf2zh_next', next_service='openaicompatible',
-                      service='openaicompatible', qps=1, poolSize=1, threadNum=1)
+                      service='openaicompatible', qps=2, poolSize=2, threadNum=1)
         result['llm_api'] = {'apiKey': self.token,
                              'apiUrl': local_base.rstrip('/') + '/api/codex/v1',
-                             'model': chosen['model'] or 'codex-auto', 'extraData': {}}
+                             'model': chosen['model'] or account.get('configuredModel') or 'codex-auto', 'extraData': {}}
         return result, True
 
     def translation_config(self, connection):
@@ -121,7 +124,7 @@ class CodexProvider:
         if result.get('finishReason') not in {None, 'stop', 'completed'}:
             raise ValueError('Codex 未完整返回译文，当前段落未标记为成功')
         return {'id': 'chatcmpl-kinbo-' + uuid.uuid4().hex, 'object': 'chat.completion',
-                'created': int(time.time()), 'model': model or 'codex-auto',
+                'created': int(time.time()), 'model': result.get('model') or model or 'codex-auto',
                 'choices': [{'index': 0, 'message': {'role': 'assistant', 'content': result['text']},
                              'finish_reason': 'stop'}], 'usage': result.get('usage') or {}}
 

@@ -97,6 +97,7 @@ class WebResearchTests(unittest.TestCase):
         self.assertEqual(path, '/v1/tools/search')
         self.assertEqual(body['query'], 'Actual Zotero paper title')
         self.assertNotIn('model', body)
+        self.assertIsNone(result['model'])
         self.assertEqual(result['usage'], {})
         self.assertEqual(result['sources'][0]['snippet'], 'Official evidence.')
 

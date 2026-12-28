@@ -8,6 +8,8 @@ from flask import Flask, request, jsonify, send_file, send_from_directory, Respo
 from werkzeug.serving import WSGIRequestHandler
 import base64
 import subprocess
+from contextlib import contextmanager
+import tempfile
 import json, toml
 import shutil
 from pypdf import PdfReader
@@ -19,7 +21,7 @@ from utils.environment_lifecycle import (
     read_versions,
 )
 from utils.config import Config
-from utils.config_map import pdf2zh_next_service_aliases
+from utils.config_map import pdf2zh_config_map, pdf2zh_next_config_map, pdf2zh_next_service_aliases
 from utils.config_migration import prepare_config_files
 from utils.cropper import Cropper
 import traceback
@@ -43,6 +45,8 @@ from utils.layout_preservation import read_layout_settings, save_layout_settings
 from utils.deep_reading import register_reading
 from utils.paper_chat import register_paper_chat
 from utils.codex_provider import register_codex_provider
+from utils.api_confirmation import APIConfirmations, translation_route
+from utils.dashboard import register_dashboard
 from utils.kinbo_update import register_updater
 from utils.windows_autostart import configure as configure_windows_autostart
 from utils.macos_autostart import configure as configure_macos_autostart
@@ -52,6 +56,7 @@ from utils.shared_api import _WRITE_LOCK as shared_api_lock
 _VALUE_ERROR_RE = re.compile(r'(?m)^ValueError:\s*(?P<msg>.+)$')
 
 __version__ = "4.1.7"
+KINBO_VERSION = "0.4.7"
 update_log = "远程/Docker 优先 HTTP 挂附件；新旧插件协议兼容；进度条显示翻译百分比；加固附件文件名；补齐额外字段白名单，可从下拉添加 *_enable_json_mode（默认关闭）。请同时更新插件和 Server。"
 
 ############# config file #########
@@ -113,17 +118,19 @@ class PDFTranslator:
     def __init__(self, args):
         self.app = Flask(__name__)
         self.autostart = {'state': 'pending'}
+        self.confirmations = APIConfirmations()
         if args.enable_venv:
             self.env_manager = VirtualEnvManager(config_path[venv], venv_name, args.env_tool, args.enable_mirror, args.skip_install, args.mirror_source)
         self.cropper = Cropper()
         self.setup_routes()
-        self.updater = register_updater(self, root_path, '0.4.6', getattr(args, 'port', 8891))
+        self.updater = register_updater(self, root_path, KINBO_VERSION, getattr(args, 'port', 8891))
 
     def setup_routes(self):
         # 新增：首页路由 - 提供 index.html 前端进度监控页面
         self.app.add_url_rule('/', 'index', self.index)
 
         self.app.add_url_rule('/translate', 'translate', self.translate, methods=['POST'])
+        self.app.add_url_rule('/api/translation/preview', 'translation_preview', self.translation_preview, methods=['POST'])
         self.app.add_url_rule('/crop', 'crop', self.crop, methods=['POST'])
         self.app.add_url_rule('/crop-compare', 'crop-compare', self.crop_compare, methods=['POST'])
         self.app.add_url_rule('/compare', 'compare', self.compare, methods=['POST'])
@@ -151,11 +158,14 @@ class PDFTranslator:
         self.app.add_url_rule('/api/config', 'config', self.get_config)
         self.app.add_url_rule('/api/section-settings', 'section_settings', self.section_settings, methods=['GET', 'POST'])
         self.app.add_url_rule('/api/layout-settings', 'layout_settings', self.layout_settings, methods=['GET', 'POST'])
-        self.app.add_url_rule('/api/capabilities', 'capabilities', lambda: jsonify(status='success', version='0.4.6', backendUpdate=True, windowsAutostart=self.autostart, updateInstance=os.environ.get('KINBO_UPDATE_INSTANCE', ''), deepReading=True, sharedAPI=True, fullPageCompare=True, zoteroNotes=True, directReading=True, pdfReading=True, autoContinueReading=True, readingSearch=True, fullPageImageReading=True, translationCoverage=True, paperChat=True, codexBackend=True, codexTranslation=True))
+        self.app.add_url_rule('/api/capabilities', 'capabilities', lambda: jsonify(status='success', version=KINBO_VERSION, backendUpdate=True, windowsAutostart=self.autostart, updateInstance=os.environ.get('KINBO_UPDATE_INSTANCE', ''), deepReading=True, sharedAPI=True, fullPageCompare=True, zoteroNotes=True, directReading=True, pdfReading=True, autoContinueReading=True, readingSearch=True, fullPageImageReading=True, translationCoverage=True, paperChat=True, codexBackend=True, codexTranslation=True))
         self.app.add_url_rule('/body-only-assets/<path:filename>', 'body_only_assets', lambda filename: send_from_directory(os.path.join(root_path, 'web'), filename))
-        self.reading = register_reading(self.app, root_path)
         self.paper_chat = register_paper_chat(self.app, root_path)
-        self.codex_provider = register_codex_provider(self.app, root_path)
+        # All three views ask the same CLI for current account metadata. Only
+        # control RPCs are shared. Generation still creates isolated threads.
+        self.reading = register_reading(self.app, root_path, account_client=self.paper_chat.codex)
+        self.dashboard = register_dashboard(self.app, self.paper_chat)
+        self.codex_provider = register_codex_provider(self.app, root_path, self.paper_chat.codex)
         # 新增：favicon 路由
         self.app.add_url_rule('/favicon.svg', 'favicon', self.favicon)
         # 新增：提示音音频路由
@@ -305,16 +315,62 @@ class PDFTranslator:
             raise ValueError("Only PDF uploads are accepted")
         return name
 
+    @staticmethod
+    def _translation_route(config):
+        service = config.service
+        mapping = pdf2zh_config_map
+        if config.engine == pdf2zh_next:
+            service = pdf2zh_next_service_aliases.get(service, service)
+            mapping = pdf2zh_next_config_map
+        with shared_api_lock:
+            return translation_route(config, config_path[config.engine], service, mapping.get(service, {}))
+
+    def _translation_config(self, data, operation, *, preview=False):
+        name = self._safe_upload_filename(data.get('fileName'))
+        needs_model = operation != 'crop' and self.get_filetype(name) == 'origin'
+        codex = False
+        if needs_model:
+            data, codex = self.codex_provider.translation_request(data, f'http://127.0.0.1:{args.port}')
+        config = Config(data)
+        if needs_model and config.engine == pdf2zh_next and args.enable_winexe:
+            # The standalone executable bypasses the per-task settings guard.
+            raise ValueError('独立 winexe 无法隔离术语 API，请使用 Python 托管的 pdf2zh_next')
+        config._kinbo_codex = codex
+        config._kinbo_needs_model = needs_model
+        backend = 'codex' if codex else 'local'
+        if needs_model and not codex:
+            route, lines, config._kinbo_display_model = self._translation_route(config)
+            config._kinbo_api_route = route
+            config._kinbo_services = lines
+            backend = 'api' if lines else 'free'
+            if lines:
+                plan = self.confirmations.check((name, operation, route), lines,
+                                                preview=preview, token=data.get('apiConfirmation'))
+                if preview:
+                    return plan
+        if preview:
+            return {'backend': backend}
+        if data.get('expectedBackend', backend) != backend:
+            raise ValueError('翻译后端已变化，请重新发起任务，未调用模型')
+        config._kinbo_backend = backend
+        config._kinbo_operation = operation
+        return config
+
+    def translation_preview(self):
+        data = request.get_json(silent=True)
+        if not isinstance(data, dict) or data.get('operation') not in ('translate', 'compare', 'crop-compare', 'crop'):
+            return jsonify(status='error', message='无效的翻译操作'), 400
+        try:
+            plan = self._translation_config(data, data['operation'], preview=True)
+            return jsonify(status='success', **plan)
+        except (OSError, ValueError, TypeError):
+            return jsonify(status='error', message='无法核对翻译后端，请检查模型配置和 Codex 登录状态'), 400
+
     def process_request(self):
         data = request.get_json(silent=True)
         if not isinstance(data, dict):
             raise ValueError("Invalid JSON request")
-        needs_model = request.path != '/crop' and self.get_filetype(data.get('fileName', '')) == 'origin'
-        codex_translation = False
-        if needs_model:
-            data, codex_translation = self.codex_provider.translation_request(data, f'http://127.0.0.1:{args.port}')
-        config = Config(data)
-        config._kinbo_codex = codex_translation
+        config = self._translation_config(data, request.path.lstrip('/'))
         layout = read_layout_settings(config_folder)
         config._body_layout_settings = layout
         if layout['preserveColumns']:
@@ -398,8 +454,15 @@ class PDFTranslator:
         if config.no_watermark:
             config_summary['noWatermark'] = config.no_watermark
 
-        model_name = config.llm_api.get('model', '')
+        model_name = getattr(config, '_kinbo_display_model', '')
         service = config.service
+        if not config._kinbo_needs_model:
+            service, model_name = '本地处理', '未调用模型'
+        elif config._kinbo_codex:
+            service = 'Codex'
+            model_name = config.llm_api['model']
+            if model_name == 'codex-auto':
+                model_name = '默认模型'
         if not model_name:
             if service == 'siliconflowfree':
                 model_name = 'siliconflowfree (免费服务)'
@@ -410,13 +473,17 @@ class PDFTranslator:
             else:
                 model_name = f'{service} (默认模型)'
 
+        # The upstream history retains config but omits top-level modelName.
+        # Keep the effective route even after a preference change or a restart.
+        config_summary.update(backend=config._kinbo_backend, operation=config._kinbo_operation,
+                              modelName=model_name, services=getattr(config, '_kinbo_services', []))
         return {
             'taskId': task_id,
             'active': True,
             'finished': False,
             'fileName': os.path.basename(input_path),
             'engine': engine,
-            'service': config.service,
+            'service': service,
             'modelName': model_name,
             'startTime': start_time.isoformat(),
             'progress': 0,
@@ -1088,9 +1155,32 @@ class PDFTranslator:
             return inpath.replace('.pdf', f'.{outtype}.pdf')
         return inpath.replace(f'{intype}.pdf', f'{outtype}.pdf')
 
+    @contextmanager
+    def _job_config(self, config):
+        # Keep the normal API sync, but never let another task rewrite the
+        # configuration between confirmation and the engine reading the file.
+        if config._kinbo_codex:
+            path = self.codex_provider.translation_config(config.llm_api)
+            try:
+                config.update_config_file(path)
+                yield path
+            finally:
+                os.remove(path)
+            return
+        with tempfile.TemporaryDirectory(prefix='kinbo-translation-') as folder:
+            with shared_api_lock:
+                if self._translation_route(config)[0] != config._kinbo_api_route:
+                    raise ValueError('翻译或术语配置已变化，请重新确认 API')
+                shared = config_path[config.engine]
+                config.update_config_file(shared)
+                path = shutil.copyfile(shared, os.path.join(folder, os.path.basename(shared)))
+            yield path
+
     def translate_pdf(self, input_path, config, task_id=None):
-        # TODO: 如果翻译失败了, 自动执行跳过字体子集化, 并且显示生成的文件的大小
-        config.update_config_file(config_path[pdf2zh])
+        with self._job_config(config) as path:
+            return self._translate_pdf(input_path, config, task_id, path)
+
+    def _translate_pdf(self, input_path, config, task_id, path):
         if config.targetLang == 'zh-CN': # TOFIX, pdf2zh 1.x converter没有通过
             config.targetLang = 'zh'
         if config.sourceLang == 'zh-CN': # TOFIX, pdf2zh 1.x converter没有通过
@@ -1103,7 +1193,7 @@ class PDFTranslator:
             '--service', str(config.service),
             '--lang-in', str(config.sourceLang),
             '--lang-out', str(config.targetLang),
-            '--config', str(config_path[pdf2zh]), # 使用默认的config path路径
+            '--config', path,
         ]
 
         if config.skip_last_pages and config.skip_last_pages > 0:
@@ -1141,11 +1231,10 @@ class PDFTranslator:
     def translate_pdf_next(self, input_path, config, task_id=None):
         if config.service in pdf2zh_next_service_aliases:
             config.service = pdf2zh_next_service_aliases[config.service]
-        translation_config_path = (self.codex_provider.translation_config(config.llm_api) if getattr(config, '_kinbo_codex', False)
-                                   else config_path[pdf2zh_next])
-        with shared_api_lock:
-            config.update_config_file(translation_config_path)
+        with self._job_config(config) as path:
+            return self._translate_pdf_next(input_path, config, task_id, path)
 
+    def _translate_pdf_next(self, input_path, config, task_id, translation_config_path):
         cmd = [
             pdf2zh_next,
             input_path,

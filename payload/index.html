@@ -1,987 +1,398 @@
 <!doctype html>
-<!-- Body-only modifications by ZhangLinqi-07 on 2026-10-21. AGPL-3.0-only. -->
+<!-- SPDX-License-Identifier: AGPL-3.0-only · Kinbo dashboard for Zotero PDF2zh -->
 <html lang="zh-CN">
-  <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Zotero-PDF2zh | guaguastandup - PDF翻译进度监控</title>
-    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-    <style>
-      * { margin: 0; padding: 0; box-sizing: border-box; }
-      body {
-        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
-        background: #f0f2f5;
-        min-height: 100vh;
-        padding: 20px;
-        color: #333;
-      }
-      .container { max-width: 1200px; margin: 0 auto; }
-      .section-skip-card { background: white; border-radius: 12px; padding: 20px 24px; margin-bottom: 20px; box-shadow: 0 2px 12px rgba(0,0,0,.06); }
-      .section-skip-card label { display: flex; align-items: center; gap: 10px; font-weight: 600; }
-      .section-skip-card input { width: 18px; height: 18px; accent-color: #667eea; }
-      .section-skip-card p { color: #666; font-size: 13px; line-height: 1.7; margin-top: 9px; }
-      #sectionSkipStatus { color: #5568d3; }
-
-      /* ========== Header ========== */
-      .header {
-        background: white;
-        border-radius: 12px;
-        padding: 24px 30px;
-        margin-bottom: 0;
-        box-shadow: 0 4px 20px rgba(0,0,0,0.1);
-        display: flex;
-        align-items: center;
-        gap: 16px;
-      }
-      .header-icon { width: 48px; height: 48px; border-radius: 10px; }
-      .header-text h1 { color: #667eea; font-size: 26px; }
-      .header-text p { color: #888; font-size: 13px; margin-top: 4px; }
-      .header-text p a { color: #667eea; text-decoration: none; }
-      .header-text p a:hover { text-decoration: underline; }
-
-      /* ========== Tab Navigation ========== */
-      .tab-nav {
-        display: flex;
-        background: white;
-        border-radius: 0 0 12px 12px;
-        padding: 0 20px;
-        box-shadow: 0 4px 20px rgba(0,0,0,0.1);
-        margin-bottom: 20px;
-        overflow-x: auto;
-      }
-      .tab-btn {
-        border: none;
-        background: transparent;
-        padding: 14px 20px;
-        font-size: 14px;
-        font-weight: 600;
-        color: #888;
-        cursor: pointer;
-        border-bottom: 3px solid transparent;
-        transition: all 0.2s;
-        white-space: nowrap;
-      }
-      .tab-btn:hover { color: #667eea; }
-      .tab-btn.active { color: #667eea; border-bottom-color: #667eea; }
-      .tab-btn .tab-badge {
-        background: #667eea;
-        color: white;
-        font-size: 11px;
-        padding: 2px 7px;
-        border-radius: 10px;
-        margin-left: 6px;
-      }
-      .tab-content { display: none; }
-      .tab-content.active { display: block; }
-
-      /* ========== Notice Banner ========== */
-      .notice-banner {
-        background: linear-gradient(135deg, #fff7e6 0%, #fff1d6 100%);
-        border: 1px solid #ffd591;
-        border-radius: 10px;
-        padding: 16px 20px;
-        margin-bottom: 20px;
-        font-size: 13px;
-        color: #8a6d3b;
-        line-height: 1.7;
-      }
-      .notice-banner strong { color: #d48806; }
-      .notice-banner a { color: #667eea; font-weight: 600; }
-
-      /* ========== Help Section ========== */
-      .help-grid {
-        display: grid;
-        grid-template-columns: 1fr 1fr;
-        gap: 20px;
-      }
-      @media (max-width: 768px) { .help-grid { grid-template-columns: 1fr; } }
-      .help-card {
-        background: white;
-        border-radius: 12px;
-        padding: 24px;
-        box-shadow: 0 2px 12px rgba(0,0,0,0.06);
-      }
-      .help-card h3 {
-        font-size: 15px;
-        font-weight: 600;
-        color: #333;
-        margin-bottom: 14px;
-        display: flex;
-        align-items: center;
-        gap: 8px;
-      }
-      .glossary-table { width: 100%; border-collapse: collapse; font-size: 13px; }
-      .glossary-table td { padding: 7px 8px; border-bottom: 1px solid #f0f0f0; vertical-align: top; }
-      .glossary-table td:first-child {
-        font-family: 'SF Mono', Consolas, monospace;
-        font-weight: 600;
-        color: #5568d3;
-        white-space: nowrap;
-        width: 110px;
-      }
-      .glossary-table tr:last-child td { border-bottom: none; }
-      .help-link-list { list-style: none; padding: 0; }
-      .help-link-list li { padding: 8px 0; border-bottom: 1px solid #f0f0f0; font-size: 13px; }
-      .help-link-list li:last-child { border-bottom: none; }
-      .help-link-list a { color: #667eea; text-decoration: none; font-weight: 500; }
-      .help-link-list a:hover { text-decoration: underline; }
-      .help-link-list .link-desc { color: #999; font-size: 12px; margin-top: 2px; }
-      .config-display { font-size: 13px; color: #555; }
-      .config-row { display: flex; justify-content: space-between; padding: 5px 0; border-bottom: 1px solid #f0f0f0; }
-      .config-row:last-child { border-bottom: none; }
-      .config-key { font-weight: 500; color: #333; }
-      .config-val { color: #667eea; font-family: 'SF Mono', Consolas, monospace; font-size: 12px; }
-
-      /* ========== Status Card (Tasks Tab) ========== */
-      .status-card {
-        background: white;
-        border-radius: 12px;
-        padding: 30px;
-        margin-bottom: 20px;
-        box-shadow: 0 2px 12px rgba(0,0,0,0.06);
-      }
-      .status-header {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        margin-bottom: 25px;
-        flex-wrap: wrap;
-        gap: 10px;
-      }
-      .status-title { font-size: 20px; font-weight: 600; color: #333; }
-      .status-subtitle { margin-top: 6px; font-size: 12px; color: #888; }
-      .status-actions { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; justify-content: flex-end; }
-
-      /* Segmented buttons */
-      .segmented { display: inline-flex; background: #f0f2ff; border: 1px solid #dfe5ff; border-radius: 10px; overflow: hidden; }
-      .seg-btn {
-        border: none; background: transparent; padding: 8px 12px; font-size: 12px;
-        font-weight: 700; color: #5568d3; cursor: pointer;
-        transition: background 0.2s, color 0.2s;
-      }
-      .seg-btn:hover { background: rgba(102,126,234,0.12); }
-      .seg-btn.active { background: #667eea; color: #fff; }
-
-      .status-badge { padding: 8px 16px; border-radius: 20px; font-size: 14px; font-weight: 600; }
-      .status-badge.active { background: #e3fcef; color: #00a86b; }
-      .status-badge.idle { background: #f0f0f0; color: #666; }
-
-      /* Sound toggle */
-      .sound-toggle {
-        display: inline-flex; align-items: center; gap: 6px;
-        background: #f0f2ff; padding: 6px 12px; border-radius: 20px;
-        cursor: pointer; font-size: 13px; font-weight: 600; color: #5568d3;
-        user-select: none; transition: all 0.2s; border: 1px solid transparent;
-      }
-      .sound-toggle:hover { background: #e0e4ff; }
-      .sound-toggle.muted { background: #f5f5f5; color: #999; text-decoration: line-through; }
-      .sound-toggle input { display: none; }
-      .action-btn {
-        border: 1px solid #dfe5ff; background: #f0f2ff; color: #5568d3;
-        border-radius: 6px; cursor: pointer; font-size: 12px; font-weight: 600;
-        transition: all 0.2s; line-height: 1;
-      }
-      .action-btn:hover { background: #e0e4ff; border-color: #b0baff; }
-
-      /* Tasks container */
-      .tasks-container { display: flex; flex-direction: column; gap: 15px; }
-      .task-card {
-        background: #f8f9fa; border-radius: 12px; padding: 20px;
-        border-left: 4px solid #667eea; transition: all 0.3s;
-      }
-      .task-card:hover { box-shadow: 0 4px 12px rgba(0,0,0,0.1); }
-      .task-card.completed { border-left-color: #2e7d32; }
-      .task-card.failed { border-left-color: #c62828; }
-      .task-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 15px; }
-      .task-filename { font-size: 16px; font-weight: 600; color: #333; }
-      .task-badge { padding: 4px 12px; border-radius: 12px; font-size: 12px; font-weight: 600; }
-      .task-badge.active { background: #e3fcef; color: #00a86b; }
-      .task-badge.completed { background: #e8f5e9; color: #2e7d32; }
-      .task-badge.failed { background: #ffebee; color: #c62828; }
-      .task-progress-bar { width: 100%; height: 8px; background: #e0e0e0; border-radius: 4px; overflow: hidden; }
-      .task-progress-fill { height: 100%; background: linear-gradient(90deg, #667eea, #764ba2); transition: width 0.3s; }
-      .task-info {
-        display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
-        gap: 10px; margin-top: 12px; font-size: 13px;
-      }
-      .task-info-item { display: flex; flex-direction: column; }
-      .task-info-label { color: #666; font-size: 11px; margin-bottom: 2px; }
-      .task-info-value { color: #333; font-weight: 500; }
-      .task-message { margin-top: 10px; padding: 8px 12px; background: #fff3cd; border-radius: 6px; font-size: 13px; display: none; }
-      .task-message.error { background: #ffebee; color: #c62828; }
-      .task-message.success { background: #e8f5e9; color: #2e7d32; }
-      /* Per-task config toggle */
-      .task-config-toggle {
-        margin-top: 8px; font-size: 12px; color: #667eea; cursor: pointer;
-        user-select: none; font-weight: 500;
-      }
-      .task-config-toggle:hover { text-decoration: underline; }
-      .task-config-detail {
-        display: none; margin-top: 8px; padding: 10px 12px; background: #f0f2ff;
-        border-radius: 6px; font-size: 12px; color: #555;
-      }
-      .task-config-detail.show { display: block; }
-
-      /* ========== History Section ========== */
-      .history-card {
-        background: white; border-radius: 12px; padding: 30px;
-        box-shadow: 0 2px 12px rgba(0,0,0,0.06);
-      }
-      .history-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 25px; }
-      .history-title { font-size: 20px; font-weight: 600; color: #333; }
-      .btn { border: none; padding: 8px 16px; border-radius: 6px; cursor: pointer; font-size: 14px; transition: background 0.3s; }
-      .refresh-btn { background: #667eea; color: white; }
-      .refresh-btn:hover { background: #5568d3; }
-      .clear-btn { background: #e57373; color: white; margin-left: 10px; }
-      .clear-btn:hover { background: #d32f2f; }
-      .history-list { display: flex; flex-direction: column; gap: 15px; }
-      .history-item {
-        background: #f8f9fa; border-radius: 8px; padding: 15px 20px;
-        border-left: 4px solid #667eea; cursor: pointer; transition: all 0.2s;
-      }
-      .history-item:hover { transform: translateX(5px); background: #f1f3f5; }
-      .history-item.failed { border-left-color: #c62828; }
-      .history-item.success { border-left-color: #2e7d32; }
-      .history-summary { display: flex; justify-content: space-between; align-items: center; }
-      .history-filename { font-size: 16px; font-weight: 600; color: #333; }
-      .history-time { font-size: 12px; color: #888; margin-top: 4px; }
-      .status-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; }
-      .status-dot.success { background-color: #2e7d32; }
-      .status-dot.failed { background-color: #c62828; }
-      .status-text { font-size: 13px; font-weight: 600; color: #555; }
-      .history-details {
-        display: none; margin-top: 15px; padding-top: 15px;
-        border-top: 1px solid #e0e0e0; cursor: default;
-      }
-      .history-item.expanded .history-details { display: block; animation: slideDown 0.3s ease; }
-      .history-item.expanded { background: #fff; box-shadow: 0 2px 8px rgba(0,0,0,0.05); }
-      @keyframes slideDown { from { opacity: 0; transform: translateY(-10px); } to { opacity: 1; transform: translateY(0); } }
-      .meta-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; font-size: 13px; color: #555; margin-bottom: 10px; }
-      .history-files { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 12px; }
-      .file-action-group { display: inline-flex; border: 1px solid #e0e0e0; border-radius: 6px; overflow: hidden; }
-      .file-type-tag {
-        display: inline-flex; align-items: center; padding: 6px 10px;
-        background: #f0f2ff; color: #5568d3; font-size: 12px; font-weight: 600;
-        border-right: 1px solid #e0e0e0; white-space: nowrap;
-      }
-      .file-type-tag .ft-code { font-family: 'SF Mono', Consolas, monospace; margin-right: 4px; }
-      .file-type-tag .ft-desc { color: #888; font-weight: 400; }
-      .file-btn {
-        display: inline-flex; align-items: center; gap: 5px;
-        background: white; padding: 6px 12px; text-decoration: none;
-        color: #667eea; font-size: 13px; transition: all 0.2s;
-        border: none; cursor: pointer; height: 100%;
-      }
-      .file-btn:hover { background: #f0f4ff; }
-      .file-btn.download { border-right: 1px solid #e0e0e0; }
-      .file-btn svg { width: 14px; height: 14px; }
-      .error-message { background: #ffebee; color: #c62828; padding: 10px; border-radius: 6px; margin-top: 10px; font-size: 13px; }
-      .empty-state { text-align: center; padding: 60px 20px; color: #666; }
-      .empty-state svg { width: 80px; height: 80px; margin-bottom: 20px; opacity: 0.3; }
-
-      /* ========== Modal ========== */
-      .modal-overlay {
-        position: fixed; top: 0; left: 0; width: 100%; height: 100%;
-        background: rgba(0,0,0,0.7); z-index: 2000; display: none;
-        justify-content: center; align-items: center;
-      }
-      .modal-container { background: white; width: 90%; height: 90%; border-radius: 12px; display: flex; flex-direction: column; overflow: hidden; }
-      .modal-header { padding: 15px 20px; background: #f8f9fa; border-bottom: 1px solid #e0e0e0; display: flex; justify-content: space-between; align-items: center; }
-      .modal-title { font-weight: 600; font-size: 16px; }
-      .close-modal { background: none; border: none; font-size: 24px; cursor: pointer; color: #666; }
-      .modal-body { flex: 1; background: #eee; position: relative; }
-      .pdf-frame { width: 100%; height: 100%; border: none; }
-
-      /* Connection status */
-      .connection-status {
-        position: fixed; top: 20px; right: 20px; padding: 10px 15px;
-        border-radius: 8px; font-size: 12px; font-weight: 600; z-index: 1000;
-      }
-      .connection-status.connected { background: #e8f5e9; color: #2e7d32; }
-      .connection-status.disconnected { background: #ffebee; color: #c62828; }
-
-      @media (max-width: 640px) {
-        body { padding: 14px; }
-        .header { padding: 18px; }
-        .header-icon { width: 36px; height: 36px; }
-        .header-text h1 { font-size: 20px; }
-        .status-card, .history-card { padding: 18px; }
-        .status-header { align-items: flex-start; }
-        .status-actions { justify-content: flex-start; }
-        .tab-btn { padding: 12px 14px; font-size: 13px; }
-      }
-    </style>
-    <link rel="stylesheet" href="/body-only-assets/enhancements.css">
-    <script>
-      window.MathJax = { startup: { typeset: false }, tex: { inlineMath: [['$', '$']], displayMath: [['$$', '$$']], packages: ['base', 'ams', 'newcommand', 'noundefined'], maxMacros: 1000, maxBuffer: 50000 }, svg: { fontCache: 'local' }, options: { enableMenu: false } };
-    </script>
-    <script defer src="/body-only-assets/vendor/marked.js"></script>
-    <script defer src="/body-only-assets/vendor/purify.js"></script>
-    <script defer src="/body-only-assets/vendor/mathjax.js"></script>
-    <script defer src="/body-only-assets/reading.js"></script>
-  </head>
-  <body>
-    <div class="connection-status" id="connectionStatus">连接中...</div>
-
-    <div class="modal-overlay" id="pdfModal">
-      <div class="modal-container">
-        <div class="modal-header">
-          <div class="modal-title" id="pdfModalTitle">PDF 预览</div>
-          <button class="close-modal" onclick="closePdfPreview()">&#215;</button>
-        </div>
-        <div class="modal-body">
-          <iframe class="pdf-frame" id="pdfFrame" src=""></iframe>
-        </div>
-      </div>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>工作台 · Kinbo</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23165852'/%3E%3Cpath d='M8 7v18m0-9 9-9m-9 9 9 9M20 7h5v18h-5' stroke='white' stroke-width='2' fill='none'/%3E%3C/svg%3E">
+  <script>
+    try {
+      const theme = localStorage.getItem('kinbo.theme') || 'system';
+      document.documentElement.dataset.effective = theme === 'system' ? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light') : theme;
+    } catch (_) {}
+    window.MathJax = { startup: { typeset: false }, tex: { inlineMath: [['$', '$']], displayMath: [['$$', '$$']], packages: ['base', 'ams', 'newcommand', 'noundefined'], maxMacros: 1000, maxBuffer: 50000 }, svg: { fontCache: 'local' }, options: { enableMenu: false } };
+  </script>
+  <link rel="stylesheet" href="/body-only-assets/enhancements.css">
+  <script defer src="/body-only-assets/desk-icons.js"></script>
+  <script defer src="/body-only-assets/activity.js"></script>
+  <script defer src="/body-only-assets/dashboard.js"></script>
+  <script defer src="/body-only-assets/reading.js"></script>
+  <script defer src="/body-only-assets/vendor/marked.js"></script>
+  <script defer src="/body-only-assets/vendor/purify.js"></script>
+  <script defer src="/body-only-assets/vendor/mathjax.js"></script>
+</head>
+<body>
+  <a class="skip" href="#content">跳到正文</a>
+  <noscript>请启用浏览器 JavaScript 以使用本机工作台。</noscript>
+  <button hidden id="navBackdrop" aria-label="关闭导航"></button>
+  <aside id="rail" aria-label="侧栏">
+    <div class="rail-top">
+      <a class="wordmark" href="#home" aria-label="Kinbo 工作台">
+        <svg aria-hidden="true" viewBox="0 0 36 36"><rect width="36" height="36" rx="10" fill="currentColor"/><path d="M9 8.8v18.4m0-9.2 9.5-9.2M9 18l9.5 9.2M21.5 8.8H27v18.4h-5.5" fill="none" stroke="var(--on-accent)" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"/></svg>Kinbo
+      </a>
+      <button class="icon-button narrow" id="navClose" data-icon="x" aria-label="收起导航"></button>
     </div>
+    <button id="find" class="finder"><i data-icon="search"></i>搜索<kbd>Ctrl K</kbd></button>
+    <nav aria-label="主导航">
+      <a href="#home" aria-current="page"><i data-icon="grid"></i>工作台</a>
+      <a href="#tasks"><i data-icon="tasks"></i>任务记录<span id="taskBadge" hidden></span></a>
+      <a href="#files"><i data-icon="folder"></i>文件库</a>
+      <a href="#reading"><i data-icon="read"></i>深度阅读</a>
+      <div class="nav-gap"></div>
+      <a href="#models"><i data-icon="layers"></i>模型与用量</a>
+      <a href="#layout"><i data-icon="sliders"></i>翻译与排版</a>
+    </nav>
+    <div class="rail-end">
+      <a href="#help"><i data-icon="help"></i>服务与帮助</a>
+      <a class="server-status" href="#help">
+        <span class="signal" id="serverSignal"></span>
+        <span><b id="connectionStatus">正在连接后台</b><small id="serverAddress"></small></span>
+        <i data-icon="right"></i>
+      </a>
+    </div>
+  </aside>
 
-    <div class="container">
-      <!-- Header -->
-      <div class="header">
-        <img src="/favicon.svg" alt="icon" class="header-icon" />
-        <div class="header-text">
-          <h1>Zotero-PDF2zh</h1>
-          <p>by <a href="https://github.com/guaguastandup" target="_blank">guaguastandup</a> &middot; Zotero PDF 全文翻译插件</p>
+  <main id="content" tabindex="-1">
+    <header class="topbar">
+      <button class="icon-button narrow" id="navOpen" data-icon="menu" aria-label="打开导航" aria-expanded="false" aria-controls="rail"></button>
+      <h1 id="viewTitle">工作台</h1>
+      <time id="today"></time>
+      <div class="toolbar">
+        <button class="client-status" id="clientStatus" title="查看插件连接状态" data-view="help"><span class="signal"></span><span id="clientLabel">检查 Zotero</span></button>
+        <button class="icon-button narrow" id="mobileFind" data-icon="search" title="搜索" aria-label="搜索"></button>
+        <button class="icon-button" id="refresh" data-icon="refresh" title="刷新工作台" aria-label="刷新工作台"></button>
+        <button class="icon-button" id="soundBtn" data-icon="bell" title="翻译提示音" aria-label="翻译提示音" aria-pressed="true"></button>
+        <button class="icon-button" id="themeBtn" data-icon="sun" aria-label="外观" aria-expanded="false" aria-controls="themeMenu"></button>
+        <div class="popover" id="themeMenu" hidden>
+          <button data-theme-value="light"><i data-icon="sun"></i>浅色</button>
+          <button data-theme-value="dark"><i data-icon="moon"></i>深色</button>
+          <button data-theme-value="system"><i data-icon="monitor"></i>跟随系统</button>
         </div>
       </div>
+    </header>
+    <div class="alert" id="offline" role="status" hidden>与后台的连接已断开，保留上次读取的内容。正在尝试重连。</div>
+    <div class="alert" id="loadWarning" role="status" hidden></div>
 
-      <!-- Tab Navigation -->
-      <div class="tab-nav" id="tabNav">
-        <button class="tab-btn active" data-tab="help">帮助与信息</button>
-        <button class="tab-btn" data-tab="tasks">翻译任务 <span class="tab-badge" id="tabTaskBadge" style="display:none">0</span></button>
-        <button class="tab-btn" data-tab="history">翻译历史</button>
-        <button class="tab-btn" data-tab="reading">深度结构化阅读</button>
+    <section data-page="home" class="page" aria-label="工作台">
+      <div class="home-grid">
+        <section class="import" data-drop>
+          <div class="import-art" id="paperArtwork" aria-hidden="true"></div>
+          <div class="import-copy">
+            <h2>新建深度阅读</h2>
+            <p>拖入 PDF，阅读全文、查证来源、整理笔记。</p>
+            <div class="actions">
+              <button class="primary" id="homeUpload"><i data-icon="upload"></i>选择 PDF</button>
+              <button class="secondary" data-view="files"><i data-icon="folder"></i>从文件库选择</button>
+            </div>
+            <small>单篇最大 50 MB，选择文件后可核对模型</small>
+          </div>
+        </section>
+        <section class="panel routes" aria-labelledby="routesTitle">
+          <div class="section-heading">
+            <h2 id="routesTitle">默认模型</h2>
+            <span id="homeAccount">检查登录中</span>
+            <a href="#models" class="sub-link">管理<i data-icon="right"></i></a>
+          </div>
+          <dl class="route-list">
+            <div><dt><i data-icon="languages"></i>PDF 翻译</dt><dd id="routeTranslation">读取中</dd></div>
+            <div><dt><i data-icon="read"></i>深度阅读</dt><dd id="routeReading">读取中</dd></div>
+            <div><dt><i data-icon="chat"></i>论文对话</dt><dd id="routeChat">读取中</dd></div>
+          </dl>
+          <p class="assurance"><i data-icon="shield"></i>使用计费 API 前需确认<button id="apiHistory" class="sub-link" hidden>API 记录<i data-icon="right"></i></button></p>
+        </section>
       </div>
-
-      <!-- ==================== Tab: 帮助与信息 ==================== -->
-      <section class="section-skip-card" aria-labelledby="sectionSkipLabel">
-        <label id="sectionSkipLabel"><input id="sectionSkipEnabled" type="checkbox" disabled>自动跳过参考文献与附录</label>
-        <p>从识别到的参考文献或附录章节开始保留原文，交界页前面的正文仍正常翻译。此开关应用于之后从 Zotero 发起的 pdf2zh_next 任务。</p>
-        <p id="sectionSkipStatus" role="status" aria-live="polite">正在读取设置</p>
-        <p id="sectionSkipLastPlan"></p>
-        <p>增强功能源码与许可证见 <a href="https://github.com/ZhangLinqi-07/zotero-pdf2zh-body-only" target="_blank" rel="noopener">GitHub · AGPL-3.0</a></p>
-      </section>
-      <section class="enhancement-card" aria-labelledby="layoutHeading">
-        <h2 id="layoutHeading">公式与双栏排版</h2>
-        <div class="enhancement-options">
-          <label><input id="preserveColumns" type="checkbox" checked>保留双栏，原文与译文整页并排</label>
-          <label for="mathMode">公式保护
-            <select id="mathMode"><option value="auto">自动保护</option><option value="conservative">公式优先</option><option value="off">普通排版</option></select>
-          </label>
+      <div class="section-heading section-space">
+        <h2 id="recentTitle">近期任务</h2>
+        <span class="hint" id="noTasks" hidden>还没有任务</span>
+        <div class="filters" id="recentFilter" aria-label="近期任务筛选">
+          <button data-filter="all" aria-pressed="true">全部</button>
+          <button data-filter="running" aria-pressed="false">进行中</button>
+          <button data-filter="attention" aria-pressed="false">需处理</button>
         </div>
-        <p id="layoutStatus" role="status">正在读取排版选项</p>
-        <p>双语对照与裁剪对照均可保留完整双栏。公式保持原样，周围的说明文字继续翻译。原栏内放不下的完整译文会排到紧随该页的译文续页，点击正文中的编号即可跳转。</p>
-      </section>
-      <div class="tab-content" id="tab-reading">
-        <div class="reading-grid">
-          <section class="enhancement-card">
-            <h2>复用翻译 API</h2>
-            <p id="sharedApiStatus">正在读取模型配置</p>
-            <details id="codexConfiguration" open>
-              <summary>Codex 登录与模型后端</summary>
-              <p id="codexAccountStatus" role="status">正在检查本机 Codex 登录</p>
-              <button class="reading-button secondary" id="loginCodex">登录 Codex</button>
-              <button class="reading-button secondary" id="refreshCodex">刷新登录与模型</button>
-              <p id="codexInstallHelp" hidden>Mac 可直接使用“应用程序”文件夹中的 Codex 桌面版，也可按<a href="https://learn.chatgpt.com/docs/codex/cli" target="_blank" rel="noopener noreferrer">官方说明安装 Codex CLI</a>，然后点“刷新登录与模型”。使用现有翻译 API 无需安装 Codex。</p>
-              <p id="codexLoginInfo" role="status" aria-live="polite" hidden></p>
-              <label class="reading-field">默认深度阅读后端<select id="readingBackend"><option value="api">现有翻译 API</option><option value="codex">Codex 登录</option></select></label>
-              <label class="reading-field">PDF 翻译后端<select id="translationBackend"><option value="api">现有翻译 API</option><option value="codex">Codex 登录</option></select></label>
-              <label class="reading-field">Codex 模型<select id="codexModel"><option value="">使用 Codex 默认模型</option></select></label>
-              <p>Codex 登录由本机 CLI 管理。深度阅读提交全部页面图像并执行联网核验，结果仍保存为论文子笔记。PDF 翻译沿用现有引擎，按段落请求 Codex 并保留版式。点击发送、翻译或开始阅读后才使用模型额度。</p>
-              <button class="reading-button secondary" id="saveModelBackend">保存模型后端</button>
-            </details>
-            <label class="reading-field">本次阅读使用的 API<select id="readingProvider"></select></label>
-            <label class="reading-field">联网核验使用的 API<select id="readingSearchProvider"><option value="auto">自动复用阅读 API</option></select></label>
-            <p>每次深度阅读都会先联网检索，核验发表状态与外部资料，并把网页来源保存到笔记。搜索失败时会明确提示。也可选择另一个已经配置的 API 负责检索。</p>
-            <div class="reading-inline"><button class="reading-button secondary" id="refreshSharedApi">刷新已有配置</button></div>
-            <details class="reading-advanced" id="apiConfiguration">
-              <summary>配置共享 API</summary>
-              <p>这里保存到翻译使用的同一份 OpenAI 兼容 API 配置。若已在 Zotero 使用过 API 翻译，可以直接复用，无需再次填写密钥。</p>
-              <label class="reading-field">API 地址<input id="sharedEndpoint" type="url" placeholder="https://你的服务地址/v1" autocomplete="off"></label>
-              <label class="reading-field">完整模型名<input id="sharedModel" placeholder="后台显示的完整模型名称" autocomplete="off"></label>
-              <label class="reading-field">API 密钥<input id="sharedKey" type="password" placeholder="已配置时留空即可保留" autocomplete="new-password"></label>
-            </details>
-            <details class="reading-advanced">
-              <summary>PDF 接口与费用估算</summary>
-              <div class="reading-grid">
-                <label class="reading-field">论文输入模式<select id="documentMode"><option value="auto">自动选择，DeepSeek Flash 使用全部页面图像</option><option value="pdf">完整原始 PDF</option><option value="images">全部页面图像，一次提交</option></select></label>
-                <label class="reading-field">PDF 接口格式<select id="pdfProtocol"><option value="auto">自动选择</option><option value="gemini">Gemini 原生 PDF</option><option value="chat">OpenAI 兼容 PDF</option><option value="responses">Responses PDF</option></select></label>
-                <label class="reading-field">网络等待超时秒数，0 表示不设超时<input id="requestTimeout" type="number" min="0" step="1" value="0"></label>
-                <label class="reading-field">每百万输入 token 的美元额度<input id="inputPrice" type="number" min="0" step="any" placeholder="可留空"></label>
-                <label class="reading-field">每百万输出 token 的美元额度<input id="outputPrice" type="number" min="0" step="any" placeholder="可留空"></label>
-                <label class="reading-field">每美元额度实付人民币<input id="unitCny" type="number" min="0" step="any" placeholder="按自己的充值比例填写"></label>
-              </div>
-              <p>可直接提交完整 PDF，也可将全部页面转换为 144 dpi 整页 PNG 后一次提交，不选页或分段摘要。图像模式的细小公式识别受模型视觉能力影响。插件不设置思考强度或输出 token 上限，达到接口输出上限后保留全部输入自动续写。DeepSeek Flash 自动使用全部页面图像及同一密钥的搜索接口。超出接口图像数量、请求大小或上下文限制时明确报错。检索费用另计，填写单价只用于阅读生成的 token 估算。</p>
-            </details>
-            <button class="reading-button secondary" id="saveSharedApi">保存共享配置与阅读选项</button>
-          </section>
-          <section class="enhancement-card">
-            <h2>选择论文</h2>
-            <label class="reading-field">本地 PDF<input id="readingFile" type="file" accept="application/pdf,.pdf"></label>
-            <label class="reading-field">已有 PDF<select id="readingExisting"><option value="">正在读取已有 PDF</option></select></label>
-            <div id="readingDocumentInfo" class="reading-summary">选择 PDF 后，原始文件将完整提交给支持 PDF 的 API。</div>
-            <p>使用你提供的论文深度阅读模板，覆盖方法、公式、实验、图表、局限和未来方向。联网检索优先查阅官方来源，证据不足的外部信息仍会标为未核实。</p>
-            <button class="reading-button" id="startReading" disabled>开始深度结构化阅读</button>
-            <button class="reading-button secondary" id="cancelReading" hidden>停止后续续写</button>
-            <div id="readingStatus" class="reading-status" role="status" aria-live="polite"></div>
-            <progress id="readingProgress" class="reading-progress" max="100" value="0" hidden></progress>
+        <a class="sub-link align-end" href="#tasks">查看全部<i data-icon="right"></i></a>
+      </div>
+      <div id="recent" class="activity-list"><div class="loading">正在读取任务…</div></div>
+      <a href="#tasks" class="sub-link mobile-all" id="allRecent">查看全部任务<i data-icon="right"></i></a>
+      <div class="section-heading section-space">
+        <h2>翻译偏好</h2><a class="sub-link align-end" href="#layout">排版设置<i data-icon="right"></i></a>
+      </div>
+      <div class="quick-options">
+        <label><span class="diagram" data-diagram="skip"></span><span>跳过参考文献与附录<small>跳过的页面保留原文</small></span><input type="checkbox" class="switch" id="quickSkip" disabled></label>
+        <label><span class="diagram" data-diagram="columns"></span><span>保留双栏<small>原文和译文整页并排</small></span><input type="checkbox" class="switch" id="quickColumns" disabled></label>
+        <label><span class="diagram" data-diagram="math"></span><span>公式保护<small>保留数学表达式</small></span><select id="quickMath" aria-label="公式保护方式" disabled><option value="auto">自动</option><option value="conservative">优先</option><option value="off">关闭</option></select></label>
+      </div>
+    </section>
+
+    <section data-page="tasks" class="page" aria-label="任务记录" hidden>
+      <div class="list-tools">
+        <label class="search-box"><i data-icon="search"></i><input type="search" id="taskSearch" placeholder="搜索论文、服务或模型" aria-label="搜索任务"></label>
+        <select id="taskType" aria-label="按任务类型筛选"><option value="all">全部类型</option><option value="translation">翻译与对照</option><option value="reading">深度阅读</option><option value="chat">论文对话</option></select>
+        <select id="taskBackend" aria-label="按模型来源筛选"><option value="all">全部来源</option><option value="codex">Codex</option><option value="api">API</option><option value="free">免费翻译</option><option value="local">本地处理</option><option value="unknown">来源未记录</option></select>
+        <select id="taskSort" aria-label="任务排序"><option value="latest">最近优先</option><option value="oldest">最早优先</option><option value="running">进行中优先</option></select>
+        <button class="secondary align-end" id="clearHistory" title="仅清除本浏览器的翻译历史"><i data-icon="trash"></i>清空本地记录</button>
+      </div>
+      <div id="taskFilter" class="tabs" aria-label="按任务状态筛选">
+        <button data-filter="all" aria-pressed="true">全部</button>
+        <button data-filter="running" aria-pressed="false">进行中</button>
+        <button data-filter="completed" aria-pressed="false">已完成</button>
+        <button data-filter="attention" aria-pressed="false">需处理</button>
+      </div>
+      <div id="historyList" class="activity-list"></div>
+      <div class="pagination" id="taskPager"></div>
+      <p class="footnote" id="historyScope">最多显示 200 条翻译记录、50 次深度阅读和近期会话的 50 条回答。清空本地记录仅影响此浏览器的翻译历史，文件、阅读笔记与对话都会保留。</p>
+    </section>
+
+    <section data-page="files" class="page" aria-label="文件库" hidden>
+      <div class="list-tools">
+        <label class="search-box"><i data-icon="search"></i><input type="search" id="fileSearch" placeholder="搜索文件名" aria-label="搜索文件"></label>
+        <select id="fileType" aria-label="文件类型"><option value="all">全部 PDF</option><option value="origin">原文</option><option value="mono">译文</option><option value="dual">双语对照</option><option value="cut">裁剪文件</option></select>
+        <select id="fileSort" aria-label="文件排序"><option value="mtime">最近更新</option><option value="name">按文件名</option><option value="size">按大小</option></select>
+        <button class="primary align-end" data-upload><i data-icon="upload"></i>导入并阅读</button>
+      </div>
+      <p id="filesSummary" class="muted"></p>
+      <div id="fileList"></div>
+      <div class="pagination" id="filePager"></div>
+      <p class="footnote">这里列出后台翻译目录中的 PDF。单独上传的阅读材料请从深度阅读记录打开。</p>
+    </section>
+
+    <section data-page="reading" class="page" aria-label="深度阅读" hidden>
+      <div class="reading-grid">
+        <div class="reading-setup">
+          <h2>选择论文</h2>
+          <input id="readingFile" type="file" accept="application/pdf,.pdf" hidden>
+          <button class="drop" data-upload data-drop><i data-icon="upload"></i><b id="readingFileLabel">拖入或选择 PDF</b><small>完整论文 · 最大 50 MB</small></button>
+          <label class="field">从文件库选择<select id="readingExisting"><option value="">正在读取本机文件</option></select></label>
+          <p id="readingDocumentInfo" class="hint"></p>
+          <div class="section-heading">
+            <h2 id="readingNext">本次使用</h2><a href="#models" class="sub-link">模型设置<i data-icon="right"></i></a>
+          </div>
+          <label class="field">阅读全文<select id="readingProvider"></select></label>
+          <label class="field">联网核验<select id="readingSearchProvider"><option value="auto">自动复用阅读 API</option></select></label>
+          <p class="hint" id="readingCheck"></p>
+          <button class="primary wide" id="startReading" disabled><i data-icon="read"></i><span id="readingAction">开始深度阅读</span></button>
+          <button class="secondary wide danger" id="cancelReading" hidden>停止后续续写</button>
+          <p class="hint" id="readingNoteStatus" role="status">从 Zotero 右键发起阅读，可自动将笔记保存到原论文下。</p>
+        </div>
+        <section class="reader">
+          <div class="report-tools">
+            <select id="readingHistory" aria-label="查看已有阅读记录"><option value="">查看已有阅读记录</option></select>
+            <a class="secondary" id="downloadReading" hidden download><i data-icon="download"></i>Markdown</a>
+            <button class="secondary" id="exportReadingHtml" hidden><i data-icon="download"></i>HTML</button>
+          </div>
+          <div class="reading-status" id="readingStatus" role="status" aria-live="polite"></div>
+          <p class="hint" id="readingSource" hidden></p>
+          <progress id="readingProgress" aria-label="阅读进度" max="100" value="0" hidden></progress>
+          <details class="usage-detail" id="usageDetail" hidden>
+            <summary>本次模型与请求明细</summary>
             <p id="readingUsage"></p>
-            <p id="readingNoteStatus" class="reading-summary" role="status" aria-live="polite"></p>
+          </details>
+          <section id="readingTrail" aria-label="本次处理步骤" hidden>
+            <h3 id="trailTitle"></h3>
+            <ol id="trailSteps"></ol>
+            <p class="hint" id="trailHint"></p>
+          </section>
+          <div class="report-start" id="readingIntro">
+            <div class="report-symbol" data-icon="document"></div>
+            <h2>阅读笔记会显示在这里</h2>
+            <p>选择论文后，先核对本次阅读和检索服务。打开已有记录不会重新调用模型。</p>
+            <ol class="steps">
+              <li><b>联网核验</b><span>查找发表信息与外部证据，保留可回查的来源。</span></li>
+              <li><b>整篇阅读</b><span>使用完整 PDF 或全部页面图像，分析方法、公式和结果。</span></li>
+              <li><b>整理笔记</b><span>核对研究局限，按需导出 Markdown 或离线 HTML。</span></li>
+            </ol>
+          </div>
+          <article id="readingReport" class="reading-report" hidden></article>
+        </section>
+      </div>
+    </section>
+
+    <section data-page="models" class="page" aria-label="模型与用量" hidden>
+      <div class="settings-grid">
+        <div class="settings-main">
+          <section id="codexConfiguration">
+            <div class="section-heading">
+              <h2>Codex 登录</h2>
+              <button class="text-button" id="refreshCodex"><i data-icon="refresh"></i>刷新登录与模型</button>
+            </div>
+            <div class="account">
+              <span class="product-icon"><i data-icon="terminal"></i></span>
+              <div><b>ChatGPT 账号</b><p id="codexAccountStatus" role="status">正在检查本机 Codex 登录</p></div>
+              <button class="secondary" id="loginCodex" disabled>登录 Codex</button>
+            </div>
+            <p id="codexInstallHelp" hidden>请先安装 Codex 桌面版或 <a href="https://learn.chatgpt.com/docs/codex/cli" target="_blank" rel="noopener noreferrer">Codex CLI</a>，再刷新登录状态。</p>
+            <p id="codexLoginInfo" role="status" aria-live="polite" hidden></p>
+          </section>
+          <section>
+            <h2>默认模型</h2>
+            <p>登录会保留各入口的选择。选用 Codex 后，登录失效时任务会暂停提交。</p>
+            <div class="form-grid">
+              <label class="field">PDF 翻译与双语对照<select id="translationBackend" disabled><option value="api">跟随 Zotero 翻译服务</option><option value="codex">Codex 登录</option></select></label>
+              <label class="field">深度阅读<select id="readingBackend" disabled><option value="api">共享翻译 API</option><option value="codex">Codex 登录</option></select></label>
+              <label class="field span">Codex 模型<select id="codexModel" disabled><option value="">使用 Codex 默认模型</option></select></label>
+            </div>
+            <div class="info-line"><i data-icon="chat"></i>论文对话的模型在 Zotero 阅读器侧栏「模型与设置」中选择。</div>
+            <div class="actions">
+              <button class="primary" id="saveModelBackend" disabled>保存默认模型</button>
+              <span id="backendFeedback" role="status"></span>
+            </div>
+          </section>
+          <section>
+            <div class="section-heading">
+              <h2>共享 API</h2>
+              <button class="text-button" id="refreshSharedApi"><i data-icon="refresh"></i>刷新配置</button>
+            </div>
+            <p id="sharedApiStatus" role="status">正在读取可用的模型</p>
+            <div id="profileList"></div>
+            <details class="options" id="apiConfiguration">
+              <summary>配置 OpenAI 兼容接口</summary>
+              <p>保存到本机翻译服务。已配置的密钥无需重复填写。更换服务地址时，请填写新服务的密钥。</p>
+              <label class="field">API 地址<input id="sharedEndpoint" type="url" placeholder="https://example.com/v1" autocomplete="off" spellcheck="false"></label>
+              <div class="form-grid">
+                <label class="field">模型名称<input id="sharedModel" placeholder="服务商提供的完整模型名" autocomplete="off" spellcheck="false"></label>
+                <label class="field">API 密钥<input id="sharedKey" type="password" placeholder="已配置时留空保留" autocomplete="new-password"></label>
+              </div>
+            </details>
+            <details class="options" id="inputOptions">
+              <summary>阅读输入与联网核验</summary>
+              <div class="form-grid">
+                <label class="field">论文输入模式<select id="documentMode"><option value="auto">自动选择</option><option value="pdf">完整原始 PDF</option><option value="images">全部页面图像</option></select></label>
+                <label class="field">PDF 接口格式<select id="pdfProtocol"><option value="auto">自动选择</option><option value="gemini">Gemini 原生 PDF</option><option value="chat">OpenAI 兼容 PDF</option><option value="responses">Responses PDF</option></select></label>
+                <label class="field">API 阅读的默认检索服务<select id="defaultSearchProvider"><option value="auto">自动复用阅读 API</option></select></label>
+                <label class="field">超时秒数，0 表示不限制<input id="requestTimeout" type="number" min="0" step="1" value="0"></label>
+              </div>
+              <p>自动模式下，Codex 和 DeepSeek Flash 使用全部页面的 144 dpi 图像。其他接口接收完整 PDF。到达服务商输出上限时会保留已有笔记并自动续写。</p>
+            </details>
+            <details class="options">
+              <summary>阅读费用估算</summary>
+              <div class="form-grid">
+                <label class="field">输入单价（美元 / 百万 token）<input id="inputPrice" type="number" min="0" step="any" placeholder="选填"></label>
+                <label class="field">输出单价（美元 / 百万 token）<input id="outputPrice" type="number" min="0" step="any" placeholder="选填"></label>
+                <label class="field span">每美元额度的实付金额（人民币）<input id="unitCny" type="number" min="0" step="any" placeholder="按实际充值比例填写"></label>
+              </div>
+              <p>用于估算 API 阅读生成的费用。联网检索单独计费，实际用量以服务商账单为准。</p>
+            </details>
+            <div class="actions">
+              <button class="primary" id="saveSharedApi" disabled>保存 API 与阅读选项</button>
+              <span id="sharedFeedback" role="status"></span>
+            </div>
           </section>
         </div>
-        <div class="reading-actions">
-          <label class="reading-field" style="flex:1;min-width:240px;margin:0"><select id="readingHistory"><option value="">查看已有阅读记录</option></select></label>
-          <a class="reading-button secondary" id="downloadReading" hidden>下载 Markdown 笔记</a>
-          <button class="reading-button secondary" id="exportReadingHtml" hidden>导出离线 HTML</button>
-        </div>
-        <article id="readingReport" class="reading-report" hidden></article>
+        <aside class="insight">
+          <h2>近期用量</h2>
+          <p>按任务使用的服务分类。点击服务查看记录。</p>
+          <div id="usageBreakdown"></div>
+          <a class="text-button" href="#tasks">查看每次使用的模型<i data-icon="arrow"></i></a>
+          <h3><i data-icon="shield"></i>计费确认已启用</h3>
+          <p>翻译和阅读每篇确认一次，对话每次发送前确认。同一次确认可能包含检索、术语提取和续写等多次请求。</p>
+          <p>本机无法查询剩余额度。未返回的 token 统计标为「未提供」，费用以服务商账单为准。</p>
+        </aside>
       </div>
-      <div class="tab-content active" id="tab-help">
-        <div class="notice-banner">
-          <strong>欢迎访问项目主页：</strong>
-          <a href="https://github.com/guaguastandup/zotero-pdf2zh" target="_blank">GitHub 仓库</a>
-          （国内用户可访问 <a href="https://gitee.com/guaguastandup/zotero-pdf2zh" target="_blank">Gitee 镜像</a>）<br>
-          <strong>&#9888;&#65039; 遇到问题？</strong> 请前往
-          <a href="https://zotero-pdf2zh.github.io" target="_blank">官方文档</a>
-          查看使用教程和常见问题汇总。
-          <strong>注意：</strong>第三方教程可能已过时，请以官方文档为准。
-        </div>
-        <div class="help-grid">
-          <div class="help-card">
-            <h3>&#128214; 文件类型说明</h3>
-            <table class="glossary-table">
-              <tr><td>mono</td><td>纯译文 - 仅包含翻译后的内容</td></tr>
-              <tr><td>dual</td><td>双语对照 - 原文与译文上下对照排列</td></tr>
-              <tr><td>mono-cut</td><td>译文裁剪 - 对 mono 文件在宽度 1/2 处裁剪后上下拼接，适合手机阅读</td></tr>
-              <tr><td>dual-cut</td><td>双语裁剪 - 对 dual 文件在宽度 1/2 处裁剪后上下拼接，适合手机阅读</td></tr>
-              <tr><td>compare</td><td>左右对照 - 左边为原文，右边为译文</td></tr>
-              <tr><td>crop-compare</td><td>裁剪对照 - 仅针对双栏 PDF，先竖向裁剪为单栏，再左右拼接</td></tr>
-              <tr><td>LR_dual</td><td>左右双语 - 原文译文左右分栏排列（Left & Right 模式）</td></tr>
-              <tr><td>TB_dual</td><td>上下双语 - 原文译文交替分页排列（Top & Bottom 模式）</td></tr>
-            </table>
-          </div>
-          <div class="help-card">
-            <h3>&#128279; 相关链接</h3>
-            <ul class="help-link-list">
-              <li>
-                <a href="https://github.com/guaguastandup/zotero-pdf2zh" target="_blank">GitHub 仓库</a>
-                <div class="link-desc">项目主页 - 源代码、Issue 反馈、版本发布</div>
-              </li>
-              <li>
-                <a href="https://gitee.com/guaguastandup/zotero-pdf2zh" target="_blank">Gitee 镜像</a>
-                <div class="link-desc">国内镜像仓库（无法访问 GitHub 时使用）</div>
-              </li>
-              <li>
-                <a href="https://zotero-pdf2zh.github.io" target="_blank">官方文档</a>
-                <div class="link-desc">使用教程、常见问题、配置说明</div>
-              </li>
-            </ul>
-          </div>
-          <div class="help-card">
-            <h3>&#9881;&#65039; 当前服务信息</h3>
-            <div class="config-display" id="serverConfigDisplay">
-              <div style="color:#999;padding:10px 0;">加载中...</div>
-            </div>
-          </div>
-          <div class="help-card">
-            <h3>&#128161; 使用提示</h3>
-            <ul class="help-link-list">
-              <li>
-                <strong>翻译期间请勿关闭服务器终端窗口</strong>
-                <div class="link-desc">关闭终端会中断正在进行的翻译任务</div>
-              </li>
-              <li>
-                <strong>翻译完成后会自动播放提示音</strong>
-                <div class="link-desc">可在「翻译任务」页自定义提示音或静音</div>
-              </li>
-              <li>
-                <strong>历史记录保存在浏览器本地</strong>
-                <div class="link-desc">清除浏览器缓存会丢失历史记录，但不影响已翻译的文件</div>
-              </li>
-              <li>
-                <strong>QQ 交流群: 1064435415</strong>
-                <div class="link-desc">入群口令请到 GitHub / Gitee 仓库主页查看 | 提问前请先阅读文档和常见问题</div>
-              </li>
-            </ul>
-          </div>
-        </div>
-      </div>
+    </section>
 
-      <!-- ==================== Tab: 翻译任务 ==================== -->
-      <div class="tab-content" id="tab-tasks">
-        <div class="notice-banner" style="margin-bottom:15px">
-          <strong>&#128308; Windows 用户注意：</strong> 4.0.2 版本暂不支持多 PDF 的进度显示。
-        </div>
-        <div class="status-card">
-          <div class="status-header">
-            <div>
-              <div class="status-title">当前翻译任务</div>
-              <div class="status-subtitle" id="taskStats">进行中 0 &middot; 成功 0 &middot; 失败 0</div>
+    <section data-page="layout" class="page" aria-label="翻译与排版" hidden>
+      <div class="settings-grid">
+        <div class="settings-main">
+          <section>
+            <h2>正文范围</h2>
+            <label class="setting-row"><span>自动跳过参考文献与附录<small>从识别到的章节边界起保留原文，交界页上方的正文仍会翻译。</small></span><input id="sectionSkipEnabled" class="switch" type="checkbox" disabled></label>
+            <p id="sectionSkipStatus" role="status">正在读取设置</p>
+            <p id="sectionSkipLastPlan"></p>
+          </section>
+          <section>
+            <h2>版面与公式</h2>
+            <label class="setting-row"><span>保留双栏，原文与译文整页并排<small>适用于双语对照与裁剪对照。栏内放不下的译文会接在原页之后。</small></span><input id="preserveColumns" class="switch" type="checkbox" disabled></label>
+            <label class="setting-row"><span>公式保护<small>保留数学公式，继续翻译公式周围的说明文字。</small></span><select id="mathMode" disabled><option value="auto">自动保护</option><option value="conservative">公式优先</option><option value="off">普通排版</option></select></label>
+            <p id="layoutStatus" role="status">正在读取排版选项</p>
+          </section>
+          <section>
+            <h2>翻译完成提示音</h2>
+            <label class="setting-row"><span>在此浏览器播放提示音<small id="soundDescription">默认提示音</small></span><input type="checkbox" class="switch" id="soundCheckbox" checked></label>
+            <input type="file" id="soundUploadInput" accept="audio/*" hidden>
+            <div class="actions">
+              <button class="secondary" id="soundUpload"><i data-icon="upload"></i>上传音频</button>
+              <button class="secondary" id="soundTest"><i data-icon="play"></i>试听</button>
+              <button class="text-button" id="soundReset">恢复默认</button>
             </div>
-            <div class="status-actions">
-              <div class="sound-controls" style="display:flex;gap:8px;align-items:center;margin-right:15px;">
-                <label class="sound-toggle" id="soundBtn" title="开启/关闭提示音">
-                  <input type="checkbox" id="soundCheckbox" checked />
-                  <span id="soundIcon">&#128276;</span>
-                  <span id="soundText">提示音</span>
-                </label>
-                <input type="file" id="soundUploadInput" accept="audio/*" style="display:none" onchange="handleSoundUpload(this)" />
-                <button class="action-btn" onclick="document.getElementById('soundUploadInput').click()" title="上传自定义提示音" style="padding:4px 8px">&#128194; 上传</button>
-                <button class="action-btn" onclick="resetDefaultSound()" title="恢复默认提示音" style="padding:4px 8px">&#8634;</button>
-              </div>
-              <div class="segmented" id="taskFilter">
-                <button class="seg-btn active" data-filter="active">进行中</button>
-                <button class="seg-btn" data-filter="all">全部</button>
-                <button class="seg-btn" data-filter="success">成功</button>
-                <button class="seg-btn" data-filter="failed">失败</button>
-              </div>
-              <div class="status-badge idle" id="taskCount">0 个活动任务</div>
-            </div>
-          </div>
-          <div class="tasks-container" id="tasksContainer">
-            <div style="text-align:center;padding:40px;color:#999"><p>暂无活动任务</p></div>
-          </div>
+            <p>自定义音频最大 500 KB，仅保存在当前浏览器。</p>
+          </section>
         </div>
+        <aside class="insight">
+          <h2>排版示意</h2>
+          <div id="layoutPreview" aria-hidden="true"></div>
+          <p id="layoutCaption"></p>
+          <h3>如何开始翻译</h3>
+          <p>在 Zotero 中右键论文或 PDF，打开 Kinbo，选择翻译或双语对照。这里的排版设置会自动保存，对之后的 pdf2zh_next 任务生效。</p>
+          <a class="text-button" href="#models">检查翻译后端<i data-icon="arrow"></i></a>
+        </aside>
       </div>
+    </section>
 
-      <!-- ==================== Tab: 翻译历史 ==================== -->
-      <div class="tab-content" id="tab-history">
-        <div class="history-card">
-          <div class="history-header">
-            <div class="history-title">翻译历史</div>
-            <div>
-              <button class="btn refresh-btn" onclick="syncHistory()">刷新</button>
-              <button class="btn clear-btn" onclick="clearLocalHistory()">清空记录</button>
-            </div>
-          </div>
-          <div class="history-list" id="historyList"></div>
+    <section data-page="help" class="page" aria-label="服务与帮助" hidden>
+      <div class="settings-grid">
+        <div class="settings-main">
+          <section>
+            <div class="section-heading"><h2>连接与版本</h2><button class="text-button" id="checkService"><i data-icon="refresh"></i>重新检查</button></div>
+            <dl class="facts" id="serviceInfo"></dl>
+            <p id="connectionHelp">在 Zotero 工具菜单中打开 Kinbo 工作台，可尝试唤醒本机后台。</p>
+          </section>
+          <section>
+            <h2>使用指南</h2>
+            <details class="options"><summary>如何在 Zotero 中翻译或阅读论文？</summary><p>右键论文或 PDF，选择 Kinbo 菜单中的翻译、双语对照或深度阅读。自动归档要求 PDF 有可编辑的父条目。打开 PDF 后，也可以从阅读器中的 Kinbo 对话侧栏提问。</p></details>
+            <details class="options"><summary>登录 Codex 后为什么仍会看到 DeepSeek？</summary><p>PDF 翻译、深度阅读和论文对话各有自己的模型选择。联网核验、术语提取也可能使用单独的服务。请在任务记录中检查对应的模型与服务，历史记录会保留当时的选择。</p><a href="#models">检查默认模型</a></details>
+            <details class="options"><summary>如何辨认生成的 PDF？</summary>
+              <dl class="facts">
+                <div><dt>mono</dt><dd>纯译文</dd></div><div><dt>dual</dt><dd>原文与译文双语对照</dd></div>
+                <div><dt>LR_dual / TB_dual</dt><dd>左右分栏 / 交替分页</dd></div>
+                <div><dt>compare</dt><dd>原文在左，译文在右</dd></div>
+                <div><dt>mono-cut / dual-cut</dt><dd>裁剪后的译文或双语文件</dd></div>
+                <div><dt>crop-compare</dt><dd>双栏裁剪为单栏后左右对照</dd></div>
+              </dl>
+            </details>
+            <details class="options"><summary>关闭页面后，任务和记录还在吗？</summary><p>关闭工作台不会停止后台，运行期间请保留服务进程。翻译历史保存在当前浏览器和后台进程中。深度阅读与论文对话由本机服务保存，归档到 Zotero 时请保持插件运行。</p></details>
+            <details class="options"><summary>论文和密钥如何使用？</summary><p>准备文件、查看记录和检查登录状态不会调用模型生成。开始任务后，选中的服务会收到所需的论文内容。密钥由本机服务与 Zotero 管理，不写入工作台的浏览器存储。</p></details>
+          </section>
         </div>
+        <aside class="insight">
+          <h2>关于 Kinbo</h2>
+          <p>为 Zotero PDF2zh 增加正文翻译、结构化阅读与论文对话。由 ZhangLinqi-07、guaguastandup 和贡献者维护。</p>
+          <div class="resources">
+            <a target="_blank" rel="noopener noreferrer" href="https://github.com/ZhangLinqi-07/zotero-pdf2zh-body-only">Kinbo 源码与许可 · AGPL-3.0<i data-icon="external"></i></a>
+            <a target="_blank" rel="noopener noreferrer" href="https://zotero-pdf2zh.github.io">PDF2zh 使用文档<i data-icon="external"></i></a>
+            <a target="_blank" rel="noopener noreferrer" href="https://github.com/guaguastandup/zotero-pdf2zh">上游项目 · GitHub<i data-icon="external"></i></a>
+            <a target="_blank" rel="noopener noreferrer" href="https://gitee.com/guaguastandup/zotero-pdf2zh">国内镜像 · Gitee<i data-icon="external"></i></a>
+          </div>
+          <p>上游 QQ 交流群 1064435415，入群口令见上游项目主页。</p>
+        </aside>
+      </div>
+    </section>
+  </main>
+  <dialog id="apiConsent" aria-labelledby="apiConsentHeading" aria-describedby="consentPaper consentMessage">
+    <div class="dialog-bar"><h2 id="apiConsentHeading">确认本次 API 用量</h2><button class="icon-button" data-close data-icon="x" aria-label="关闭确认"></button></div>
+    <div class="consent-body">
+      <h3 id="consentPaper"></h3>
+      <p id="consentMessage"></p>
+      <p class="hint">仅对这次阅读有效。取消后仍可更换模型。</p>
+      <div class="actions">
+        <button class="secondary" data-close autofocus>取消</button>
+        <button class="primary" id="acceptAPI">确认并开始阅读</button>
       </div>
     </div>
-
-    <script>
-      function escapeHtml(value) { return String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char])); }
-      async function loadSectionSkipSettings() {
-        const toggle = document.getElementById('sectionSkipEnabled');
-        const status = document.getElementById('sectionSkipStatus');
-        try {
-          const response = await fetch('/api/section-settings');
-          if (!response.ok) throw new Error('读取设置失败');
-          const data = await response.json();
-          toggle.checked = data.settings.enabled;
-          toggle.disabled = false;
-          status.textContent = data.settings.enabled ? '已开启，之后的翻译自动应用' : '已关闭，之后仍翻译完整文档';
-          const plan = data.lastPlan;
-          document.getElementById('sectionSkipLastPlan').textContent = !plan ? '' : plan.detected
-            ? `最近识别的文件 ${plan.filename}。在第 ${plan.boundary.page} 页识别到 ${plan.boundary.heading}，其后 ${plan.fully_skipped_pages} 个完整页面保留原文。`
-            : `最近识别的文件 ${plan.filename}。未找到有把握的章节标题，沿用原翻译范围。`;
-        } catch (error) {
-          status.textContent = '无法读取章节设置，请确认本地服务已启动';
-        }
-      }
-      document.getElementById('sectionSkipEnabled').addEventListener('change', async function () {
-        const desired = this.checked;
-        this.disabled = true;
-        try {
-          const response = await fetch('/api/section-settings', {
-            method: 'POST', headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ enabled: desired })
-          });
-          if (!response.ok) throw new Error('保存设置失败');
-          await loadSectionSkipSettings();
-        } catch (error) {
-          this.checked = !desired;
-          document.getElementById('sectionSkipStatus').textContent = '设置未保存，请重试';
-        } finally { this.disabled = false; }
-      });
-      loadSectionSkipSettings();
-      // ================= 全局变量 =================
-      let eventSource = null;
-      let reconnectAttempts = 0;
-      const maxReconnectAttempts = 5;
-      let activeTasks = {};
-      let taskTimers = {};
-      let currentTaskFilter = "active";
-      let lastTasksList = [];
-      const notifiedTaskIds = new Set();
-      const expandedConfigTasks = new Set();  // 记录展开的配置任务ID
-
-      // 默认提示音 (引用本地文件)
-      const DEFAULT_DING_SOUND = "/bo.mp3";
-      // 自动修复：如果 localStorage 中存储的是旧的 base64 格式，则清除并使用新的默认提示音
-      let storedSound = localStorage.getItem("pdf2zh_custom_sound");
-      if (storedSound && storedSound.startsWith("data:audio/mp3;base64,")) {
-        localStorage.removeItem("pdf2zh_custom_sound");
-        storedSound = null;
-      }
-      let currentSoundSrc = storedSound || DEFAULT_DING_SOUND;
-      let audioObj = new Audio(currentSoundSrc);
-      let isSoundMuted = localStorage.getItem("pdf2zh_sound_muted") === "true";
-
-      // ================= Tab 切换 =================
-      function switchTab(tabId) {
-        document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
-        document.querySelectorAll('.tab-content').forEach(c => c.classList.remove('active'));
-        const btn = document.querySelector(`.tab-btn[data-tab="${tabId}"]`);
-        const content = document.getElementById('tab-' + tabId);
-        if (btn) btn.classList.add('active');
-        if (content) content.classList.add('active');
-        // 保存当前标签页到 localStorage
-        localStorage.setItem('pdf2zh_current_tab', tabId);
-      }
-
-      // ================= 声音控制 =================
-      function initSoundControl() {
-        const checkbox = document.getElementById("soundCheckbox");
-        const btn = document.getElementById("soundBtn");
-        const icon = document.getElementById("soundIcon");
-        const text = document.getElementById("soundText");
-        checkbox.checked = !isSoundMuted;
-        updateSoundUI();
-        checkbox.addEventListener("change", (e) => {
-          isSoundMuted = !e.target.checked;
-          localStorage.setItem("pdf2zh_sound_muted", isSoundMuted);
-          updateSoundUI();
-          if (!isSoundMuted) playDing(true);
-        });
-        function updateSoundUI() {
-          if (isSoundMuted) { btn.classList.add("muted"); icon.textContent = "\u{1F515}"; text.textContent = "已静音"; }
-          else { btn.classList.remove("muted"); icon.textContent = "\u{1F514}"; text.textContent = "提示音"; }
-        }
-      }
-      function handleSoundUpload(input) {
-        const file = input.files[0];
-        if (!file) return;
-        if (file.size > 500 * 1024) { alert("音频文件过大！请上传小于 500KB 的文件。"); return; }
-        const reader = new FileReader();
-        reader.onload = function (e) {
-          try {
-            localStorage.setItem("pdf2zh_custom_sound", e.target.result);
-            currentSoundSrc = e.target.result;
-            audioObj = new Audio(currentSoundSrc);
-            alert("自定义提示音设置成功！");
-            if (!isSoundMuted) playDing(true);
-          } catch (err) { alert("保存失败：浏览器存储空间不足。"); }
-        };
-        reader.readAsDataURL(file);
-      }
-      function resetDefaultSound() {
-        if (confirm("确定要恢复默认提示音吗？")) {
-          localStorage.removeItem("pdf2zh_custom_sound");
-          currentSoundSrc = DEFAULT_DING_SOUND;
-          audioObj = new Audio(currentSoundSrc);
-          if (!isSoundMuted) playDing(true);
-        }
-      }
-      function playDing(force = false) {
-        if (!isSoundMuted || force) { audioObj.currentTime = 0; audioObj.play().catch(() => {}); }
-      }
-
-      // ================= 工具函数 =================
-      function getFileTypeLabel(filename) {
-        const lower = filename.toLowerCase();
-        if (lower.includes('crop-compare') || lower.includes('crop.compare')) return { code: 'crop-compare', desc: '裁剪对照(双栏专用)' };
-        if (lower.includes('mono-cut') || lower.includes('mono.cut')) return { code: 'mono-cut', desc: '译文裁剪' };
-        if (lower.includes('dual-cut') || lower.includes('dual.cut')) return { code: 'dual-cut', desc: '双语裁剪' };
-        if (lower.includes('lr_dual')) return { code: 'LR_dual', desc: '左右双语' };
-        if (lower.includes('tb_dual')) return { code: 'TB_dual', desc: '上下双语' };
-        if (lower.includes('compare')) return { code: 'compare', desc: '左右对照' };
-        if (lower.includes('mono')) return { code: 'mono', desc: '纯译文' };
-        if (lower.includes('dual')) return { code: 'dual', desc: '双语对照' };
-        return { code: '', desc: '文件' };
-      }
-      function formatTime(isoString) {
-        if (!isoString) return "-";
-        return new Date(isoString).toLocaleString("zh-CN", { year:"numeric", month:"2-digit", day:"2-digit", hour:"2-digit", minute:"2-digit", second:"2-digit" });
-      }
-      function calculateDuration(startTime, endTime) {
-        if (!startTime || !endTime) return "-";
-        return formatDuration(Math.floor((new Date(endTime) - new Date(startTime)) / 1000));
-      }
-      function formatDuration(seconds) {
-        const m = Math.floor(seconds / 60), s = seconds % 60;
-        return `${m}分${s.toString().padStart(2,"0")}秒`;
-      }
-      // 渲染配置摘要 HTML
-      function renderConfigHtml(cfg) {
-        if (!cfg) return '';
-        const labels = {
-          sourceLang:'源语言', targetLang:'目标语言', outputTypes:'输出类型',
-          threadNum:'线程数', babeldoc:'BabelDoc', qps:'QPS',
-          dualMode:'双语模式', noWatermark:'去水印', ocr:'OCR', poolSize:'并发池',
-          skipLastPages:'跳过末页'
-        };
-        return Object.entries(cfg).map(([k,v]) => {
-          const label = labels[k] || k;
-          let val = v;
-          if (Array.isArray(v)) val = v.join(', ') || '-';
-          if (typeof v === 'boolean') val = v ? '是' : '否';
-          return `<div class="config-row"><span class="config-key">${escapeHtml(label)}</span><span class="config-val">${escapeHtml(val)}</span></div>`;
-        }).join('');
-      }
-
-      // ================= 任务计时器 =================
-      function updateTaskTimer(taskId, startTimeStr) {
-        if (taskTimers[taskId]) clearInterval(taskTimers[taskId]);
-        if (!startTimeStr) return;
-        const startTime = new Date(startTimeStr).getTime();
-        const el = document.getElementById(`elapsedTime-${taskId}`);
-        if (!el) return;
-        el.textContent = formatDuration(Math.floor((Date.now() - startTime) / 1000));
-        taskTimers[taskId] = setInterval(() => {
-          el.textContent = formatDuration(Math.floor((Date.now() - startTime) / 1000));
-        }, 1000);
-      }
-      function stopTaskTimer(taskId) {
-        if (taskTimers[taskId]) { clearInterval(taskTimers[taskId]); delete taskTimers[taskId]; }
-      }
-
-      // ================= PDF 预览 =================
-      function openPdfPreview(url, filename) {
-        if (window.event) window.event.stopPropagation();
-        document.getElementById("pdfModalTitle").textContent = "预览: " + filename;
-        document.getElementById("pdfFrame").src = url;
-        document.getElementById("pdfModal").style.display = "flex";
-      }
-      function closePdfPreview() {
-        document.getElementById("pdfModal").style.display = "none";
-        document.getElementById("pdfFrame").src = "";
-      }
-      document.getElementById("pdfModal").addEventListener("click", function(e) { if (e.target === this) closePdfPreview(); });
-
-      // ================= 历史记录管理 =================
-      const STORAGE_KEY = "pdf2zh_history_v2";
-      function getLocalHistory() { try { return JSON.parse(localStorage.getItem(STORAGE_KEY) || "[]"); } catch(e) { return []; } }
-      function saveLocalHistory(h) { localStorage.setItem(STORAGE_KEY, JSON.stringify(h)); }
-      function clearLocalHistory() { if (confirm("确定要清空所有本地历史记录吗？")) { localStorage.removeItem(STORAGE_KEY); displayHistory([]); } }
-      function mergeHistory(serverHistory) {
-        let local = getLocalHistory();
-        const map = new Map();
-        local.forEach(i => map.set(i.fileName + i.startTime, i));
-        serverHistory.forEach(i => map.set(i.fileName + i.startTime, i));
-        const merged = Array.from(map.values()).sort((a,b) => new Date(b.startTime) - new Date(a.startTime));
-        saveLocalHistory(merged);
-        return merged;
-      }
-      function toggleHistoryItem(el) { el.classList.toggle("expanded"); }
-      function toggleTaskConfig(btn) {
-        const detail = btn.nextElementSibling;
-        if (detail) {
-          detail.classList.toggle('show');
-          btn.textContent = detail.classList.contains('show') ? '收起配置 ▲' : '查看翻译配置 ▼';
-          // 记录展开状态
-          const taskId = btn.closest('.task-card')?.id?.replace('task-', '');
-          if (taskId) {
-            if (detail.classList.contains('show')) expandedConfigTasks.add(taskId);
-            else expandedConfigTasks.delete(taskId);
-          }
-        }
-      }
-
-      // ================= 界面状态规范化 =================
-      function normalizeTaskState(task) {
-        const raw = (task.status || "").toString(), isActive = !!task.active;
-        if (isActive) return { state:"active", badgeText:"翻译中", badgeClass:"active" };
-        const low = raw.toLowerCase();
-        if (raw==="完成"||raw==="翻译成功"||low==="success") return { state:"success", badgeText:"成功", badgeClass:"completed" };
-        if (raw==="失败"||raw==="翻译失败"||raw==="报错"||low==="failed"||low==="error") return { state:"failed", badgeText:"失败", badgeClass:"failed" };
-        return { state:"idle", badgeText: raw||"等待中", badgeClass:"" };
-      }
-      function sortTasks(tasks) {
-        return tasks.slice().sort((a,b) => {
-          const aa = a.active?0:1, bb = b.active?0:1;
-          if (aa !== bb) return aa - bb;
-          return (b.startTime?new Date(b.startTime).getTime():0) - (a.startTime?new Date(a.startTime).getTime():0);
-        });
-      }
-      function filterTasks(tasks) {
-        if (currentTaskFilter==="all") return tasks;
-        if (currentTaskFilter==="active") return tasks.filter(t => !!t.active);
-        if (currentTaskFilter==="success") return tasks.filter(t => normalizeTaskState(t).state==="success");
-        if (currentTaskFilter==="failed") return tasks.filter(t => normalizeTaskState(t).state==="failed");
-        return tasks;
-      }
-
-      // ================= 更新任务列表 =================
-      function updateTasks(tasksList) {
-        lastTasksList = Array.isArray(tasksList) ? tasksList : [];
-        const tasksContainer = document.getElementById("tasksContainer");
-        const taskCount = document.getElementById("taskCount");
-        const taskStats = document.getElementById("taskStats");
-        const badge = document.getElementById("tabTaskBadge");
-
-        const activeCount = tasksList.filter(t => !!t.active).length;
-        const successCount = tasksList.filter(t => normalizeTaskState(t).state==="success").length;
-        const failedCount = tasksList.filter(t => normalizeTaskState(t).state==="failed").length;
-        taskCount.textContent = `${activeCount} 个活动任务`;
-        taskCount.className = `status-badge ${activeCount > 0 ? "active" : "idle"}`;
-        taskStats.textContent = `进行中 ${activeCount} \u00b7 成功 ${successCount} \u00b7 失败 ${failedCount}`;
-        // 更新 tab badge
-        if (activeCount > 0) { badge.textContent = activeCount; badge.style.display = 'inline'; }
-        else { badge.style.display = 'none'; }
-
-        const sorted = sortTasks(tasksList), shown = filterTasks(sorted);
-        if (shown.length === 0) {
-          tasksContainer.innerHTML = '<div style="text-align:center;padding:40px;color:#999"><p>暂无符合筛选条件的任务</p></div>';
-        } else {
-          tasksContainer.innerHTML = shown.map(task => {
-            const taskId = task.taskId || "unknown", isActive = !!task.active;
-            const n = normalizeTaskState(task);
-            let progress = Number.isFinite(task.progress) ? task.progress : parseInt(task.progress||"0",10);
-            if (!Number.isFinite(progress)) progress = 0;
-            if (n.state==="success") progress = 100;
-            let cardClass = "task-card", badgeClass = "task-badge", badgeText = n.badgeText;
-            if (n.state==="active") { badgeClass+=" active"; updateTaskTimer(taskId, task.startTime); }
-            else if (n.state==="success") { cardClass+=" completed"; badgeClass+=" completed"; stopTaskTimer(taskId); }
-            else if (n.state==="failed") { cardClass+=" failed"; badgeClass+=" failed"; stopTaskTimer(taskId); }
-            else { stopTaskTimer(taskId); }
-            let elapsed = "-";
-            if (task.startTime) {
-              if (isActive) elapsed = `<span id="elapsedTime-${taskId}">计算中...</span>`;
-              else { elapsed = formatDuration(Math.floor(((task.endTime?new Date(task.endTime):new Date()) - new Date(task.startTime)) / 1000)); }
-            }
-            let msgHtml = "";
-            if (task.message) { let mc = "task-message"; if(n.state==="failed") mc+=" error"; else if(n.state==="success") mc+=" success"; msgHtml = `<div class="${mc}" style="display:block">${escapeHtml(task.message)}</div>`; }
-            // 配置摘要
-            let cfgHtml = '';
-            if (task.config) {
-              const isExpanded = expandedConfigTasks.has(taskId);
-              cfgHtml = `<div class="task-config-toggle ${isExpanded?'expanded':''}" onclick="toggleTaskConfig(this)">${isExpanded ? '收起配置 ▲' : '查看翻译配置 ▼'}</div><div class="task-config-detail ${isExpanded?'show':''} config-display">${renderConfigHtml(task.config)}</div>`;
-            }
-            return `<div class="${cardClass}" id="task-${taskId}">
-              <div class="task-header"><div class="task-filename">${escapeHtml(task.fileName||"未知文件")}</div><div class="${badgeClass}">${escapeHtml(badgeText)}</div></div>
-              <div class="task-progress-bar"><div class="task-progress-fill" style="width:${progress}%"></div></div>
-              <div class="task-info">
-                <div class="task-info-item"><div class="task-info-label">进度</div><div class="task-info-value">${progress}%</div></div>
-                <div class="task-info-item"><div class="task-info-label">开始</div><div class="task-info-value">${formatTime(task.startTime)}</div></div>
-                <div class="task-info-item"><div class="task-info-label">引擎</div><div class="task-info-value">${escapeHtml(task.engine||"-")}</div></div>
-                <div class="task-info-item"><div class="task-info-label">服务</div><div class="task-info-value">${escapeHtml(task.service||"-")}</div></div>
-                <div class="task-info-item"><div class="task-info-label">模型</div><div class="task-info-value" title="${escapeHtml(task.modelName||'-')}">${escapeHtml(task.modelName||'默认模型')}</div></div>
-                <div class="task-info-item"><div class="task-info-label">耗时</div><div class="task-info-value">${elapsed}</div></div>
-              </div>
-              ${msgHtml}${cfgHtml}
-            </div>`;
-          }).join("");
-        }
-        // 提示音 & 历史刷新
-        tasksList.forEach(task => {
-          const st = normalizeTaskState(task).state;
-          if (!task.active && (st==="success"||st==="failed") && !notifiedTaskIds.has(task.taskId)) {
-            playDing(); notifiedTaskIds.add(task.taskId); setTimeout(syncHistory, 1500);
-          }
-        });
-        activeTasks = {};
-        tasksList.forEach(task => { activeTasks[task.taskId] = task; });
-      }
-
-      // ================= SSE 连接 =================
-      function connectSSE() {
-        if (eventSource) eventSource.close();
-        eventSource = new EventSource("/events");
-        eventSource.onopen = function () {
-          document.getElementById("connectionStatus").className = "connection-status connected";
-          document.getElementById("connectionStatus").textContent = "\u25cf 已连接";
-          reconnectAttempts = 0;
-        };
-        eventSource.onmessage = function (event) {
-          try { const data = JSON.parse(event.data); if (data.type === "tasks") updateTasks(data.data); } catch(e) {}
-        };
-        eventSource.onerror = function () {
-          document.getElementById("connectionStatus").className = "connection-status disconnected";
-          document.getElementById("connectionStatus").textContent = "\u25cf 未连接";
-          eventSource.close();
-          Object.keys(taskTimers).forEach(id => stopTaskTimer(id));
-          reconnectAttempts++;
-          if (reconnectAttempts < maxReconnectAttempts) setTimeout(connectSSE, 3000);
-        };
-      }
-
-      // ================= 历史记录渲染 =================
-      async function syncHistory() {
-        try {
-          const resp = await fetch("/api/history"), result = await resp.json();
-          displayHistory(result.status==="success" ? mergeHistory(result.history) : getLocalHistory());
-        } catch(e) { displayHistory(getLocalHistory()); }
-      }
-      function displayHistory(history) {
-        const el = document.getElementById("historyList");
-        if (!history || history.length===0) {
-          el.innerHTML = '<div class="empty-state"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"></path></svg><p>暂无翻译记录</p></div>';
-          return;
-        }
-        el.innerHTML = history.map(item => {
-          const isSuccess = item.status==="success", sc = isSuccess?"success":"failed", st = isSuccess?"成功":"失败";
-          const duration = calculateDuration(item.startTime, item.endTime), timeStr = formatTime(item.startTime);
-          // 文件按钮
-          let filesHtml = "";
-          if (isSuccess && item.fileList && item.fileList.length > 0) {
-            filesHtml = `<div class="history-files" onclick="event.stopPropagation()">${item.fileList.map(file => {
-              const url = `/translatedFile/${encodeURIComponent(file)}`, ft = getFileTypeLabel(file);
-              const tag = ft.code ? `<span class="file-type-tag"><span class="ft-code">${ft.code}</span><span class="ft-desc">${ft.desc}</span></span>` : `<span class="file-type-tag"><span class="ft-desc">${ft.desc}</span></span>`;
-              return `<div class="file-action-group">${tag}<a href="${url}" class="file-btn download" download title="下载 ${escapeHtml(ft.code||file)}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"></path></svg>下载</a><button data-url="${url}?preview=true" data-filename="${encodeURIComponent(file).replace(/'/g, '%27')}" onclick="openPdfPreview(this.dataset.url, decodeURIComponent(this.dataset.filename))" class="file-btn preview" title="预览 ${escapeHtml(ft.code||file)}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"></path><path d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"></path></svg>预览</button></div>`;
-            }).join("")}</div>`;
-          }
-          let errorHtml = !isSuccess && item.error ? `<div class="error-message"><strong>错误信息:</strong> ${escapeHtml(item.error)}</div>` : "";
-          // 配置摘要
-          let cfgSection = "";
-          if (item.config) {
-            cfgSection = `<div style="margin-top:10px"><strong style="font-size:13px;color:#333">翻译配置:</strong><div class="config-display" style="margin-top:6px">${renderConfigHtml(item.config)}</div></div>`;
-          }
-          return `<div class="history-item ${sc}" onclick="toggleHistoryItem(this)">
-            <div class="history-summary"><div><div class="history-filename">${escapeHtml(item.fileName||"未知文件")}</div><div class="history-time">${timeStr}</div></div><div style="display:flex;align-items:center"><span class="status-dot ${sc}"></span><span class="status-text">${escapeHtml(st)}</span></div></div>
-            <div class="history-details">
-              <div class="meta-grid"><div><strong>引擎:</strong> ${escapeHtml(item.engine||"-")}</div><div><strong>服务:</strong> ${escapeHtml(item.service||"-")}</div><div><strong>模型:</strong> ${escapeHtml(item.modelName||'默认模型')}</div><div><strong>耗时:</strong> ${duration}</div><div><strong>结束:</strong> ${formatTime(item.endTime)}</div></div>
-              ${cfgSection}${filesHtml}${errorHtml}
-            </div>
-          </div>`;
-        }).join("");
-      }
-
-      // ================= 加载服务器配置 =================
-      async function loadServerConfig() {
-        const el = document.getElementById("serverConfigDisplay");
-        try {
-          const resp = await fetch("/api/config"), result = await resp.json();
-          if (result.status === "success") {
-            const c = result.config;
-            const labels = { version:"服务器版本", port:"端口号", enable_venv:"虚拟环境", env_tool:"环境工具", enable_mirror:"镜像加速", mirror_source:"镜像源", skip_install:"跳过安装", enable_winexe:"Win EXE 模式" };
-            el.innerHTML = Object.entries(c).map(([k,v]) => `<div class="config-row"><span class="config-key">${labels[k]||k}</span><span class="config-val">${v}</span></div>`).join("");
-          } else { el.innerHTML = '<div style="color:#999;padding:10px 0">无法获取配置</div>'; }
-        } catch(e) { el.innerHTML = '<div style="color:#ddd;padding:10px 0">暂不可用</div>'; }
-      }
-
-      // ================= 初始化 =================
-      window.addEventListener("load", function () {
-        // 恢复上次标签页
-        const savedTab = localStorage.getItem('pdf2zh_current_tab');
-        if (savedTab) switchTab(savedTab);
-        // Tab 切换
-        document.getElementById("tabNav").addEventListener("click", e => {
-          const btn = e.target.closest(".tab-btn[data-tab]");
-          if (btn) switchTab(btn.dataset.tab);
-        });
-        // 任务筛选
-        const filterEl = document.getElementById("taskFilter");
-        if (filterEl) {
-          filterEl.addEventListener("click", e => {
-            const btn = e.target.closest("button[data-filter]");
-            if (!btn) return;
-            currentTaskFilter = btn.dataset.filter;
-            Array.from(filterEl.querySelectorAll(".seg-btn")).forEach(b => b.classList.remove("active"));
-            btn.classList.add("active");
-            updateTasks(lastTasksList);
-          });
-        }
-        displayHistory(getLocalHistory());
-        connectSSE();
-        syncHistory();
-        initSoundControl();
-        loadServerConfig();
-      });
-      window.addEventListener("beforeunload", function () {
-        if (eventSource) eventSource.close();
-        Object.keys(taskTimers).forEach(id => stopTaskTimer(id));
-      });
-    </script>
-  </body>
+  </dialog>
+  <dialog id="palette" aria-label="搜索论文与功能">
+    <div class="palette-head"><i data-icon="search"></i><input type="search" id="paletteQuery" placeholder="搜索论文、文件或功能" aria-label="搜索论文、文件或功能" autocomplete="off"><button class="icon-button" data-close data-icon="x" aria-label="关闭搜索"></button></div>
+    <div id="matches"></div>
+    <p class="hint">上下键选择，Enter 打开，Esc 退出</p>
+  </dialog>
+  <dialog id="inspector" aria-labelledby="detailHeading">
+    <div class="dialog-bar"><h2 id="detailHeading">任务详情</h2><button class="icon-button" data-close data-icon="x" aria-label="关闭详情"></button></div>
+    <div id="detailBody"></div>
+  </dialog>
+  <dialog id="pdfModal" aria-labelledby="pdfModalTitle">
+    <div class="dialog-bar"><h2 id="pdfModalTitle">PDF 预览</h2><a id="previewDownload" class="secondary" download><i data-icon="download"></i>下载</a><button class="icon-button" data-close data-icon="x" aria-label="关闭预览"></button></div>
+    <iframe id="pdfFrame" title="PDF 预览"></iframe>
+  </dialog>
+  <div id="toast" role="status" aria-live="polite" hidden></div>
+</body>
 </html>
